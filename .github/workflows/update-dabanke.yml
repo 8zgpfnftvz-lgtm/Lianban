@@ -50,6 +50,8 @@ jobs:
                       or sym.startswith(("sz000", "sz001", "sz002", "sz003"))
                   ):
                       continue
+                  if stock.get("status") != "success":
+                      continue
                   stocks.append([
                       sym,
                       stock.get("name", ""),
