@@ -25,7 +25,7 @@ jobs:
       - name: Fetch latest first-board data
         run: python3 tools/fetch_first_boards.py --latest
       - name: Fetch latest 3+ board snapshot
-        run: python3 tools/fetch_lianban_snapshot.py --latest
+        run: python3 tools/fetch_lianban_snapshot.py --latest --recent 10
       - name: Rebuild single-file page
         run: |
           python3 - <<'PY'
