@@ -13,6 +13,7 @@ import re
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -119,6 +120,19 @@ def latest_market_date() -> str:
     return match.group(1)
 
 
+def recent_trade_dates(count: int) -> list[str]:
+    query = urllib.parse.urlencode({
+        "param": "sh000001,day,,,%d,qfq" % max(count + 5, 15),
+    })
+    url = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?" + query
+    request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(request, timeout=20) as response:
+        payload = json.loads(response.read().decode("utf-8", "replace"))
+    item = (payload.get("data") or {}).get("sh000001") or {}
+    bars = item.get("qfqday") or item.get("day") or []
+    return [str(row[0]) for row in bars[-count:]]
+
+
 def load_output() -> dict:
     if not OUTPUT.exists():
         return {"generatedAt": "", "source": HOME, "days": {}}
@@ -146,6 +160,7 @@ def save_output(data: dict) -> None:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("--latest", action="store_true", help="fetch the latest market date")
+    parser.add_argument("--recent", type=int, default=0, help="backfill the latest N trading dates")
     parser.add_argument("--date", action="append", default=[], help="fetch YYYY-MM-DD")
     parser.add_argument("--refresh", action="store_true", help="replace existing day records")
     return parser.parse_args()
@@ -156,11 +171,13 @@ def main() -> int:
     dates = set(args.date)
     if args.latest or not dates:
         dates.add(latest_market_date())
+    if args.recent > 0:
+        dates.update(recent_trade_dates(args.recent))
     data = load_output()
     days = data.setdefault("days", {})
     failures = False
     for date in sorted(dates):
-        if date in days and not args.refresh:
+        if date in days and days[date].get("stocks") and not args.refresh:
             continue
         try:
             source = retry_text(PAGE.format(date=date.replace("-", "")))
