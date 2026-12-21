@@ -1,7 +1,7 @@
 /* 天天板 · 连板统计 PWA Service Worker
  * 只缓存同源页面本体；腾讯行情、东财涨停池、开盘啦接口不缓存。
  */
-const CACHE = 'ttb-lbtj-v20261221-1';
+const CACHE = 'ttb-lbtj-v20261221-3';
 const ASSETS = [
   './',
   './index.html',
@@ -48,7 +48,10 @@ self.addEventListener('fetch', event => {
           await cache.put('./index.html', copy);
           if (changed) {
             const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-            clients.forEach(client => client.postMessage({ type: 'INDEX_UPDATED' }));
+            clients.forEach(client => client.postMessage({
+              type: 'INDEX_UPDATED',
+              version: res.headers.get('etag') || res.headers.get('last-modified') || '',
+            }));
           }
           return res;
         });
