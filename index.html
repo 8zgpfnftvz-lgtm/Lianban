@@ -215,17 +215,26 @@ section[hidden]{display:none!important}
 .tracking-summary .card b{display:block;font-size:16px;line-height:1.5;font-variant-numeric:tabular-nums}
 .tracking-table-wrap{overflow-x:auto;border-top:1px solid var(--border);border-bottom:1px solid var(--border);
   background:var(--card);-webkit-overflow-scrolling:touch}
-.tracking-table{width:100%;min-width:1300px;border-collapse:collapse;font-size:11.5px;white-space:nowrap}
+.tracking-table{width:100%;min-width:1080px;border-collapse:collapse;font-size:11.5px;white-space:nowrap}
 .tracking-table th{height:31px;padding:4px 8px;text-align:right;background:var(--card);
   border-bottom:1px solid var(--border);color:var(--muted);font-size:10.5px;font-weight:600}
 .tracking-table th:nth-child(2),.tracking-table th:nth-child(3),.tracking-table th:nth-child(4),
-.tracking-table th:nth-child(5),.tracking-table th:nth-child(6),
+.tracking-table th:nth-child(5),.tracking-table th:nth-child(7),
 .tracking-table td:nth-child(2),.tracking-table td:nth-child(3),.tracking-table td:nth-child(4),
-.tracking-table td:nth-child(5),.tracking-table td:nth-child(6){text-align:left}
+.tracking-table td:nth-child(5),.tracking-table td:nth-child(7){text-align:left}
+.tracking-table th:nth-child(6),.tracking-table th:nth-child(8),.tracking-table th:nth-child(9),
+.tracking-table th:nth-child(10),.tracking-table td:nth-child(6),.tracking-table td:nth-child(8),
+.tracking-table td:nth-child(9),.tracking-table td:nth-child(10){text-align:right}
 .tracking-table th:first-child,.tracking-table td:first-child,
 .tracking-table th:last-child,.tracking-table td:last-child{text-align:center}
 .tracking-table th:first-child,.tracking-table td:first-child{width:44px}
 .tracking-table th:last-child,.tracking-table td:last-child{width:62px}
+.tracking-sort-btn{display:inline-flex;align-items:center;gap:3px;min-height:0;padding:0;
+  border:0;border-radius:0;background:transparent;color:inherit;font:inherit;font-weight:inherit}
+.tracking-sort-btn:hover{border:0;color:var(--accent)}
+.tracking-sort-btn.active{color:var(--accent)}
+.tracking-sort-mark{font-size:9px;color:var(--muted);opacity:.75}
+.tracking-sort-btn.active .tracking-sort-mark{color:var(--accent);opacity:1}
 .tracking-table td{height:36px;padding:5px 8px;border-bottom:1px solid var(--border);vertical-align:middle}
 .tracking-table tbody tr:hover td{background:var(--soft)}
 .tracking-table tr:last-child td{border-bottom:0}
@@ -234,7 +243,7 @@ section[hidden]{display:none!important}
 .tracking-stock{padding:0;border:0;background:transparent;color:var(--fg);font-weight:750}
 .tracking-stock:hover{color:var(--accent)}
 .tracking-code{display:block;color:var(--muted);font-size:9.5px;font-weight:500}
-.tracking-reason{min-width:240px;max-width:360px;white-space:normal;line-height:1.4}
+.tracking-reason{min-width:220px;max-width:320px;white-space:normal;line-height:1.4}
 .tracking-theme{display:block;color:var(--accent2);font-size:10px}
 .tracking-fav-btn,.tracking-row-btn{min-height:28px;padding:3px 8px;font-size:11px;line-height:1.25}
 .tracking-fav-btn{width:30px;padding:2px 0;border-color:transparent;background:transparent;color:var(--muted);font-size:17px}
@@ -393,6 +402,12 @@ select,input[type=date]{border:1px solid var(--border);border-radius:9px;backgro
 .modal-card{width:min(940px,100%);max-height:92vh;overflow:auto;border:1px solid var(--border);
   border-radius:16px;background:var(--card);box-shadow:0 24px 70px rgba(0,0,0,.36);padding:14px}
 .modal-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.modal-actions{display:flex;align-items:center;gap:7px;flex:0 0 auto}
+#mTrackDelete{min-height:34px;color:var(--up);border-color:rgba(229,72,77,.32)}
+#mTrackDelete:hover{color:#fff;background:var(--up);border-color:var(--up)}
+#mTrackDelete.restore{color:var(--down);border-color:rgba(15,159,114,.32)}
+#mTrackDelete.restore:hover{color:#fff;background:var(--down);border-color:var(--down)}
+#mTrackDelete[hidden]{display:none}
 .modal-title{font-size:18px;font-weight:800}
 .modal-sub{font-size:11.5px;color:var(--muted);margin-top:2px}
 .modal-nav{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:8px}
@@ -507,7 +522,6 @@ button,.chip,.stock-card,.tabs button{touch-action:manipulation}
   <button type="button" data-view="cases">断板节点案例</button>
   <button type="button" data-view="longhu">龙虎榜</button>
   <button type="button" data-view="tracking">梯队跟踪</button>
-  <button type="button" data-view="help">口径与说明</button>
 </nav>
 
 <section id="view-board">
@@ -530,6 +544,7 @@ button,.chip,.stock-card,.tabs button{touch-action:manipulation}
         <div style="display:flex;gap:6px;align-items:center">
           <span class="k" id="limitRangeLabel">最近15个交易日</span>
           <button type="button" id="limitMore" style="padding:4px 9px;font-size:11px">← 更早</button>
+          <button type="button" id="limitLatest" style="padding:4px 9px;font-size:11px" disabled>最新</button>
         </div>
       </div>
       <div class="limit-chart-shell">
@@ -609,7 +624,8 @@ button,.chip,.stock-card,.tabs button{touch-action:manipulation}
     <div class="note" style="margin-bottom:9px">
       跟踪近22个交易日沪深主板首板至5板股票，筛选涨停日收盘价≤20元。
       梯队和涨停原因来自公开复盘，后续收益用腾讯不复权日K计算并以涨停日收盘价为基准：
-      红色为正、绿色为负；点击股票可看日线。收藏和删除状态会自动同步到同一网址的电脑与手机，
+      红色为正、绿色为负；点击股票可看日线，点击表头可切换升序或降序。
+      收藏和删除状态会自动同步到同一网址的电脑与手机，
       删除项可在“已删除”中恢复。
     </div>
     <div class="bar">
@@ -627,12 +643,6 @@ button,.chip,.stock-card,.tabs button{touch-action:manipulation}
         <option value="冲板未封">冲板未封</option>
         <option value="未晋级">未晋级</option>
         <option value="跟踪中">跟踪中</option>
-      </select>
-      <select id="trackingSort" aria-label="排序方式">
-        <option value="date">最新涨停在前</option>
-        <option value="next">次日收盘涨幅</option>
-        <option value="max5">5日最高涨幅</option>
-        <option value="final5">第5日收盘涨幅</option>
       </select>
       <select id="trackingStatus" aria-label="收藏与删除筛选">
         <option value="active">正常显示</option>
@@ -719,61 +729,6 @@ button,.chip,.stock-card,.tabs button{touch-action:manipulation}
   <div class="case-list" id="caseList"></div>
 </section>
 
-<section id="view-help" hidden>
-  <div class="panel">
-    <h2 style="margin-top:0">口径与说明</h2>
-    <h3>数据口径</h3>
-    <p class="k" style="font-size:12px;line-height:1.8;margin:0">
-      连板历史：<b id="helpRange">—</b>，共 <b id="helpDays">—</b> 个交易日，只收录 <b>3板及以上</b> 的连板段
-      （与「天天板」连板统计同口径）。每个连板段记录：代码、名称、所属行业、首板日、最后涨停日、最高板。
-      数据来自原 index.html 内嵌的 <code>__LIMIT_HISTORY__</code>，抽取时未改动。
-      连板统计图会用连板段的“首板日”补全该股后来达到3板以上的1板、2板走势；梯队日线复盘和断板案例仍保持3板以上口径。
-    </p>
-    <p class="k" style="font-size:12px;line-height:1.8;margin:8px 0 0">
-      <b>题材/涨停原因</b>：按开盘啦「每日涨停原因」接口逐日抓取（<code>GetPlateInfo_w38 / HisLimitResumption</code>），
-      覆盖 2025-11-03 至当前数据末日（点「更新数据」会自动扩展）；每个连板段取该股<strong>最后涨停日</strong>所在的题材组（ZSName）和涨停原因（reason）。
-      642 段连板全部命中，其中只有 25 段的开盘啦题材与原行业相同。原始行业保留为辅助信息。
-    </p>
-    <div class="bar" style="margin:10px 0 0">
-      <button type="button" id="clearUpdate">清除本机更新</button>
-      <span class="k">点右上角「更新数据」会抓取最新交易日的涨停池和开盘啦题材，结果存在本机；清除后回到原始快照。</span>
-    </div>
-    <h3>安装到桌面（PWA）</h3>
-    <p class="k" style="font-size:12px;line-height:1.8;margin:0">
-      这是可安装的 PWA：在 <b>HTTPS</b> 或 <b>localhost</b> 下用 Chrome / Edge / Safari 打开，可以「安装到桌面」，
-      离线也能打开连板统计、梯队和案例。直接双击 <code>file://</code> 打开仍然能用，但浏览器不允许 file:// 注册
-      Service Worker，所以没有安装入口，也不离线缓存。
-    </p>
-    <ul class="k" style="font-size:12px;line-height:1.9">
-      <li>电脑：双击文件夹里的「启动PWA.bat」→ 浏览器打开 <code>http://localhost:8765/</code> → 地址栏右侧「安装」或菜单「安装应用」。</li>
-      <li>安卓：把整个 PWA 文件夹传到 HTTPS 静态站点（GitHub Pages / Cloudflare Pages / Vercel 均可）→ Chrome 打开 → 菜单「安装应用」。</li>
-      <li>iPhone：Safari 打开 HTTPS 地址 → 分享 → 「添加到主屏幕」。</li>
-      <li>离线只缓存页面本体；日线、涨停池、更新数据仍需要联网。</li>
-    </ul>
-    <h3>几个定义</h3>
-    <ul class="k" style="font-size:12px;line-height:1.9">
-      <li><b>断板日</b>＝最后涨停日的下一个交易日（该股当天没有继续涨停）。</li>
-      <li><b>中位</b>＝龙头最后涨停日仍在场的 3板及以上个股（不含当天的其他高标龙头）。</li>
-      <li><b>中位出清</b>＝这批中位股全部在断板后 3 个交易日内停止涨停（即最后涨停日 ≤ 断板日 + 3）。</li>
-      <li><b>节点票</b>＝断板日、D+1、D+2 当天处于 2板的个股；本数据只保留后来晋级 3板+ 的样本。</li>
-      <li><b>反包</b>＝龙头断板后 1～3 个交易日内再次涨停。</li>
-    </ul>
-    <h3>日线图</h3>
-    <p class="k" style="font-size:12px;line-height:1.8;margin:0">
-      日线为腾讯不复权数据（<code>web.ifzq.gtimg.cn</code>），显示事件当天真实成交价格，通过 <code>&lt;script&gt;</code> 方式加载，不需要服务器；
-      浏览器直接双击打开本文件即可。首次加载需要联网，之后缓存在 localStorage（约7天）。
-      若某只票加载失败，卡片会显示「日线加载失败」，可点「重新加载」。
-    </p>
-    <h3>已知限制</h3>
-    <ul class="k" style="font-size:12px;line-height:1.9">
-      <li>原始连板历史只收录3板+。连板统计图只补全“后来达到3板以上”样本的1板、2板，不代表全市场首板和2板；梯队日线图仍只展示3板+。</li>
-      <li>开盘啦题材按“最后涨停日”取，反映的是该段连板末期的炒作理由；同一只票在不同阶段可能换题材。</li>
-      <li>极少数票在开盘啦当日池里没有记录，会用原行业兜底（会标注行业名）。</li>
-      <li>本工具只做历史数据整理，不构成任何投资建议。</li>
-    </ul>
-  </div>
-</section>
-
 <div class="foot">
   数据区间 <span id="footRange">—</span> · 天天板 · 连板统计与节点复盘 · 本工具仅供复盘学习，不构成投资建议
 </div>
@@ -785,7 +740,10 @@ button,.chip,.stock-card,.tabs button{touch-action:manipulation}
         <div class="modal-title" id="mTitle">—</div>
         <div class="modal-sub" id="mSub"></div>
       </div>
-      <button type="button" id="mClose">关闭</button>
+      <div class="modal-actions">
+        <button type="button" id="mTrackDelete" hidden>删除</button>
+        <button type="button" id="mClose">关闭</button>
+      </div>
     </div>
     <div class="ma-legend" id="mMa"></div>
     <div class="big-wrap">
@@ -1066,7 +1024,10 @@ const state = {
   lhRows: [],
   lhHot: [],
   lhLoading: false,
-  modal: { list: [], idx: -1, sym: null, bars: null, range: 150, focusDate: null },
+  modal: {
+    list: [], idx: -1, sym: null, bars: null, range: 150, focusDate: null,
+    trackingContext: null, trackingKey: null,
+  },
 };
 let DABANKE = { days: {} };
 const DABANKE_CACHE_KEY = 'dabankeReviewDataV1';
@@ -1079,7 +1040,7 @@ let liveFirstBoardPromise = null;
 let liveFirstBoardDay = null;
 let TRACKING_DATA = null;
 let trackingPromise = null;
-const trackingFilter = { tier: 'all', result: 'all', sort: 'date', status: 'active', query: '' };
+const trackingFilter = { tier: 'all', result: 'all', sort: 'date', sortDir: 'desc', status: 'active', query: '' };
 const TRACKING_SYNC_URL = 'https://api.npoint.io/9969e7847cdab5424201';
 const TRACKING_SYNC_LOCAL_KEY = 'lbTrackingSyncStateV1';
 let trackingUserState = { schema: 1, items: {}, updatedAt: 0 };
@@ -1115,13 +1076,11 @@ function renderMeta() {
     '<div>' + RUNS.length + ' 段连板 · 最高 <b>' + maxLb + ' 板</b> · 龙头断板事件 <b>' + CASES.length +
     '</b> 次 · 题材：<b>开盘啦</b></div>';
   $('#footRange').textContent = DAYS[0] + ' ~ ' + DAYS[N - 1];
-  $('#helpRange').textContent = DAYS[0] + ' ~ ' + DAYS[N - 1];
-  $('#helpDays').textContent = N;
 }
 
 function applyView(v) {
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
-  ['board', 'tier', 'cases', 'longhu', 'tracking', 'help'].forEach(k => {
+  ['board', 'tier', 'cases', 'longhu', 'tracking'].forEach(k => {
     const el = $('#view-' + k);
     if (el) el.hidden = k !== v;
   });
@@ -1148,7 +1107,7 @@ function syncHash() {
 function readHash() {
   const h = location.hash.replace(/^#/, '');
   const parts = h.split('/');
-  const v = ['board', 'tier', 'cases', 'longhu', 'tracking', 'help'].indexOf(parts[0]) >= 0 ? parts[0] : 'board';
+  const v = ['board', 'tier', 'cases', 'longhu', 'tracking'].indexOf(parts[0]) >= 0 ? parts[0] : 'board';
   if (v === 'tier' && parts[1] && DAY_IDX[parts[1]] !== undefined) state.date = parts[1];
   return v;
 }
@@ -1350,7 +1309,8 @@ function renderSelected() {
 }
 
 /* ---------------- 主天天板同款：连板生命周期 ---------------- */
-let LIMIT_DAYS = 15;
+const LIMIT_DEFAULT = 15;
+let LIMIT_DAYS = LIMIT_DEFAULT;
 const LIMIT_STEP = 15;
 
 function limitLifecycleViewPwa() {
@@ -1556,6 +1516,8 @@ function renderLimitLifecyclePwa() {
   const more = $('#limitMore');
   more.disabled = LIMIT_DAYS >= N;
   more.textContent = more.disabled ? '已到最早' : '← 更早';
+  const latest = $('#limitLatest');
+  if (latest) latest.disabled = LIMIT_DAYS <= LIMIT_DEFAULT;
 }
 
 function renderBoard() {
@@ -1569,6 +1531,14 @@ function loadMoreLimitHistory() {
   if (LIMIT_DAYS >= N) return;
   LIMIT_DAYS = Math.min(N, LIMIT_DAYS + LIMIT_STEP);
   renderLimitLifecyclePwa();
+}
+
+function resetLimitHistory() {
+  if (LIMIT_DAYS <= LIMIT_DEFAULT) return;
+  LIMIT_DAYS = LIMIT_DEFAULT;
+  state.date = DAYS[N - 1];
+  renderBoard();
+  syncDateSelect();
 }
 
 /* ---------------- 梯队日线复盘 ---------------- */
@@ -2045,7 +2015,29 @@ function stockSeriesForDate(focusDate, includeSym) {
   return syms;
 }
 
-async function openStock(sym, list, focusDate) {
+function lookupTrackingModalKey(context, sym, focusDate) {
+  if (!context || !context.lookup) return null;
+  return context.lookup[sym + '|' + focusDate] || context.lookup[sym] || null;
+}
+
+function updateModalTrackingDelete() {
+  const button = $('#mTrackDelete');
+  if (!button) return;
+  const key = state.modal.trackingKey;
+  if (!key) {
+    button.hidden = true;
+    button.classList.remove('restore');
+    return;
+  }
+  const deleted = trackingItemState(key) === 'del';
+  button.hidden = false;
+  button.disabled = false;
+  button.textContent = deleted ? '恢复' : '删除';
+  button.classList.toggle('restore', deleted);
+  button.title = deleted ? '将当前标的恢复到梯队跟踪列表' : '把当前标的从梯队跟踪列表删除';
+}
+
+async function openStock(sym, list, focusDate, options) {
   if (!sym) return;
   focusDate = focusDate || state.date;
   const candidates = Array.isArray(list) && list.length ? list.slice() : stockSeriesForDate(focusDate, sym);
@@ -2055,6 +2047,12 @@ async function openStock(sym, list, focusDate) {
   state.modal.sym = sym;
   state.modal.idx = state.modal.list.indexOf(sym);
   state.modal.focusDate = focusDate;
+  const trackingContext = options && options.trackingContext ? options.trackingContext : null;
+  state.modal.trackingContext = trackingContext;
+  state.modal.trackingKey = trackingContext
+    ? (trackingContext.key || lookupTrackingModalKey(trackingContext, sym, focusDate))
+    : null;
+  updateModalTrackingDelete();
   const modal = $('#modal');
   modal.hidden = false;
   const r = RUNS_BY_SYM[sym] || [];
@@ -2087,7 +2085,13 @@ function navigateStock(delta) {
   const m = state.modal;
   const next = m.idx + delta;
   if (m.sym === null || next < 0 || next >= m.list.length) return;
-  openStock(m.list[next], m.list.slice(), m.focusDate);
+  const nextSym = m.list[next];
+  const context = m.trackingContext;
+  const nextContext = context ? {
+    lookup: context.lookup,
+    key: lookupTrackingModalKey(context, nextSym, m.focusDate),
+  } : null;
+  openStock(nextSym, m.list.slice(), m.focusDate, nextContext ? { trackingContext: nextContext } : null);
 }
 function closeModal() {
   $('#modal').hidden = true;
@@ -2096,6 +2100,9 @@ function closeModal() {
   state.modal.focusDate = null;
   state.modal.idx = -1;
   state.modal.list = [];
+  state.modal.trackingContext = null;
+  state.modal.trackingKey = null;
+  updateModalTrackingDelete();
 }
 function focusWindow(bars, focusDate, before, after) {
   before = before == null ? 30 : before;
@@ -2862,6 +2869,75 @@ function averageTrack(rows, key) {
   return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
 }
 
+function trackPercentNumber(value) {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  const match = String(value == null ? '' : value).replace(/,/g, '').match(/[+-]?\d+(?:\.\d+)?/);
+  if (!match) return null;
+  const number = Number(match[0]);
+  return Number.isFinite(number) ? number : null;
+}
+
+const TRACKING_SORT_FIRST_DIR = {
+  date: 'desc',
+  boards: 'desc',
+  name: 'asc',
+  change: 'desc',
+  price: 'desc',
+  reason: 'asc',
+  nextOpen: 'desc',
+  result: 'asc',
+  nextClose: 'desc',
+};
+const TRACKING_RESULT_RANK = { '晋级封板': 0, '冲板未封': 1, '未晋级': 2, '跟踪中': 3 };
+
+function trackingSortValue(row, key) {
+  if (key === 'date') return row.eventDate;
+  if (key === 'boards') return trackNumber(row.boards);
+  if (key === 'name') return row.name;
+  if (key === 'change') return trackPercentNumber(row.change);
+  if (key === 'price') return trackNumber(row.price);
+  if (key === 'reason') return [row.theme, row.reason].filter(Boolean).join(' ');
+  if (key === 'nextOpen') return trackNumber(row.nextOpen);
+  if (key === 'result') {
+    return Object.prototype.hasOwnProperty.call(TRACKING_RESULT_RANK, row.result)
+      ? TRACKING_RESULT_RANK[row.result] : null;
+  }
+  if (key === 'nextClose') return trackNumber(row.nextClose);
+  return null;
+}
+
+function defaultTrackingCompare(a, b) {
+  return b.eventDate.localeCompare(a.eventDate) ||
+    a.boards - b.boards ||
+    a.name.localeCompare(b.name, 'zh');
+}
+
+function compareTrackingRows(a, b) {
+  const av = trackingSortValue(a, trackingFilter.sort);
+  const bv = trackingSortValue(b, trackingFilter.sort);
+  const aEmpty = av === null || av === undefined || av === '';
+  const bEmpty = bv === null || bv === undefined || bv === '';
+  if (aEmpty || bEmpty) {
+    if (aEmpty && bEmpty) return defaultTrackingCompare(a, b);
+    return aEmpty ? 1 : -1;
+  }
+  const comparison = typeof av === 'number' && typeof bv === 'number'
+    ? av - bv
+    : String(av).localeCompare(String(bv), 'zh');
+  if (comparison === 0) return defaultTrackingCompare(a, b);
+  return trackingFilter.sortDir === 'asc' ? comparison : -comparison;
+}
+
+function trackingSortHeader(key, label) {
+  const active = trackingFilter.sort === key;
+  const mark = active ? (trackingFilter.sortDir === 'asc' ? '↑' : '↓') : '↕';
+  const ariaSort = active ? (trackingFilter.sortDir === 'asc' ? 'ascending' : 'descending') : 'none';
+  return '<th aria-sort="' + ariaSort + '"><button type="button" class="tracking-sort-btn' +
+    (active ? ' active' : '') + '" data-track-sort="' + key + '" title="点击按' +
+    esc(label) + '排序">' + esc(label) +
+    '<span class="tracking-sort-mark" aria-hidden="true">' + mark + '</span></button></th>';
+}
+
 function renderTracking() {
   const box = $('#trackingTable');
   if (!box) return;
@@ -2882,19 +2958,7 @@ function renderTracking() {
       return true;
     });
     rows = rows.slice();
-    if (trackingFilter.sort === 'next') {
-      rows.sort((a, b) => (trackNumber(b.nextClose) ?? -999) - (trackNumber(a.nextClose) ?? -999));
-    } else if (trackingFilter.sort === 'max5') {
-      rows.sort((a, b) => (trackNumber(b.max5) ?? -999) - (trackNumber(a.max5) ?? -999));
-    } else if (trackingFilter.sort === 'final5') {
-      rows.sort((a, b) => (trackNumber(b.final5) ?? -999) - (trackNumber(a.final5) ?? -999));
-    } else {
-      rows.sort((a, b) =>
-        b.eventDate.localeCompare(a.eventDate) ||
-        a.boards - b.boards ||
-        a.name.localeCompare(b.name, 'zh')
-      );
-    }
+    rows.sort(compareTrackingRows);
 
     const withNext = rows.filter(row => row.nextDate);
     const sealed = withNext.filter(row => row.result === '晋级封板').length;
@@ -2920,6 +2984,12 @@ function renderTracking() {
       return;
     }
     const syms = rows.map(row => row.sym);
+    const trackingLookup = {};
+    rows.forEach(row => {
+      const key = trackingRecordKey(row);
+      trackingLookup[row.sym + '|' + row.eventDate] = key;
+      if (!trackingLookup[row.sym]) trackingLookup[row.sym] = key;
+    });
     const body = rows.map(row => {
       STOCK_NAMES[row.sym] = row.name;
       const key = trackingRecordKey(row);
@@ -2929,7 +2999,6 @@ function renderTracking() {
       const tierClass = 't' + Math.max(1, Math.min(5, row.boards));
       const resultClass = row.result === '晋级封板' ? 'ok' :
         row.result === '冲板未封' ? 'hit' : row.result === '未晋级' ? 'bad' : '';
-      const partial = row.trackDays < 5 ? '已跟踪' + row.trackDays + '/5日' : '';
       const rowClass = isFavorite ? 'is-favorite' : isDeleted ? 'is-deleted' : '';
       const favoriteLabel = isDeleted ? '已删除标的，恢复后可收藏' : isFavorite ? '取消收藏' : '收藏';
       const action = isDeleted ? 'restore' : 'delete';
@@ -2943,31 +3012,42 @@ function renderTracking() {
         '<td>' + esc(row.eventDate) + '</td>' +
         '<td><span class="tracking-tag ' + tierClass + '">' + esc(row.tier) + '</span></td>' +
         '<td><button type="button" class="tracking-stock" data-track-sym="' + esc(row.sym) +
-        '" data-track-date="' + esc(row.eventDate) + '">' + esc(row.name) +
+        '" data-track-date="' + esc(row.eventDate) + '" data-track-key="' + esc(key) + '">' +
+        esc(row.name) +
         '<span class="tracking-code">' + esc(row.code) + '</span></button></td>' +
+        trackPctCell(trackPercentNumber(row.change)) +
+        '<td class="tracking-num">' + row.price.toFixed(2) + '</td>' +
         '<td class="tracking-reason"><span class="tracking-theme">' + esc(row.theme || '—') + '</span>' +
         esc(row.reason || row.theme || '—') + '</td>' +
-        '<td class="tracking-num">' + row.price.toFixed(2) + '</td>' +
         trackPctCell(row.nextOpen) +
         '<td><span class="tracking-tag ' + resultClass + '">' + esc(row.result) + '</span></td>' +
         trackPctCell(row.nextClose) +
-        trackPctCell(row.max3, partial) +
-        trackPctCell(row.max5, partial) +
-        trackPctCell(row.final5, partial) +
-        trackPctCell(row.min5) +
         '<td><button type="button" class="tracking-row-btn ' + action +
         '" data-track-action="' + action + '" data-track-key="' + esc(key) + '">' +
         actionLabel + '</button></td>' +
         '</tr>';
     }).join('');
     box.innerHTML = '<div class="tracking-table-wrap"><table class="tracking-table">' +
-      '<thead><tr><th>收藏</th><th>涨停日</th><th>梯队</th><th>股票</th><th>涨停原因</th><th>涨停价</th>' +
-      '<th>次日开盘</th><th>次日结果</th><th>次日收盘</th><th>后3日最高</th>' +
-      '<th>后5日最高</th><th>第5日收盘</th><th>后5日最低</th><th>操作</th></tr></thead>' +
+      '<thead><tr><th>收藏</th>' +
+      trackingSortHeader('date', '涨停日') +
+      trackingSortHeader('boards', '梯队') +
+      trackingSortHeader('name', '股票') +
+      trackingSortHeader('change', '涨幅') +
+      trackingSortHeader('price', '涨停价') +
+      trackingSortHeader('reason', '涨停原因') +
+      trackingSortHeader('nextOpen', '次日开盘') +
+      trackingSortHeader('result', '次日结果') +
+      trackingSortHeader('nextClose', '次日收盘') +
+      '<th>操作</th></tr></thead>' +
       '<tbody>' + body + '</tbody></table></div>';
     $$('#trackingTable .tracking-stock').forEach(button => {
       button.addEventListener('click', () => {
-        openStock(button.dataset.trackSym, syms, button.dataset.trackDate);
+        openStock(button.dataset.trackSym, syms, button.dataset.trackDate, {
+          trackingContext: {
+            lookup: trackingLookup,
+            key: button.dataset.trackKey,
+          },
+        });
       });
     });
   }).catch(error => {
@@ -3758,6 +3838,18 @@ function bind() {
   });
   $('#trackingSyncNow').addEventListener('click', () => syncTrackingState(true));
   $('#trackingTable').addEventListener('click', event => {
+    const sortButton = event.target.closest && event.target.closest('[data-track-sort]');
+    if (sortButton) {
+      const key = sortButton.dataset.trackSort;
+      if (trackingFilter.sort === key) {
+        trackingFilter.sortDir = trackingFilter.sortDir === 'asc' ? 'desc' : 'asc';
+      } else {
+        trackingFilter.sort = key;
+        trackingFilter.sortDir = TRACKING_SORT_FIRST_DIR[key] || 'desc';
+      }
+      renderTracking();
+      return;
+    }
     const button = event.target.closest && event.target.closest('[data-track-action]');
     if (!button || button.disabled) return;
     const key = button.dataset.trackKey;
@@ -3788,10 +3880,6 @@ function bind() {
     trackingFilter.result = event.target.value;
     renderTracking();
   });
-  $('#trackingSort').addEventListener('change', event => {
-    trackingFilter.sort = event.target.value;
-    renderTracking();
-  });
   $('#trackingSearch').addEventListener('input', event => {
     trackingFilter.query = event.target.value || '';
     renderTracking();
@@ -3811,12 +3899,8 @@ function bind() {
     deferredInstall = null;
     ib.hidden = true;
   });
-  const cu = $('#clearUpdate');
-  if (cu) cu.addEventListener('click', () => {
-    try { localStorage.removeItem('lbUpdateV1'); } catch (e) { }
-    location.reload();
-  });
   $('#limitMore').addEventListener('click', loadMoreLimitHistory);
+  $('#limitLatest').addEventListener('click', resetLimitHistory);
   $('#limitChart').addEventListener('click', event => {
     const node = event.target.closest && event.target.closest('[data-symbol]');
     if (!node) return;
@@ -3849,6 +3933,15 @@ function bind() {
   $('#jumpBreak').addEventListener('click', () => {
     const past = CASES.filter(c => c.breakDate <= state.date).sort((a, b) => b.breakDate.localeCompare(a.breakDate))[0];
     if (past) { selectDate(past.breakDate); syncDateSelect(); }
+  });
+  $('#mTrackDelete').addEventListener('click', () => {
+    const key = state.modal.trackingKey;
+    if (!key) return;
+    const nextState = trackingItemState(key) === 'del' ? 'active' : 'del';
+    writeTrackingItemState(key, nextState);
+    closeModal();
+    if (state.view === 'tracking') renderTracking();
+    syncTrackingState(false);
   });
   $('#mClose').addEventListener('click', closeModal);
   $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
