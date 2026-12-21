@@ -215,19 +215,40 @@ section[hidden]{display:none!important}
 .tracking-summary .card b{display:block;font-size:16px;line-height:1.5;font-variant-numeric:tabular-nums}
 .tracking-table-wrap{overflow-x:auto;border-top:1px solid var(--border);border-bottom:1px solid var(--border);
   background:var(--card);-webkit-overflow-scrolling:touch}
-.tracking-table{width:100%;min-width:1220px;border-collapse:collapse;font-size:11.5px;white-space:nowrap}
+.tracking-table{width:100%;min-width:1300px;border-collapse:collapse;font-size:11.5px;white-space:nowrap}
 .tracking-table th{height:31px;padding:4px 8px;text-align:right;background:var(--card);
   border-bottom:1px solid var(--border);color:var(--muted);font-size:10.5px;font-weight:600}
-.tracking-table th:first-child,.tracking-table th:nth-child(-n+5),
-.tracking-table td:first-child,.tracking-table td:nth-child(-n+5){text-align:left}
+.tracking-table th:nth-child(2),.tracking-table th:nth-child(3),.tracking-table th:nth-child(4),
+.tracking-table th:nth-child(5),.tracking-table th:nth-child(6),
+.tracking-table td:nth-child(2),.tracking-table td:nth-child(3),.tracking-table td:nth-child(4),
+.tracking-table td:nth-child(5),.tracking-table td:nth-child(6){text-align:left}
+.tracking-table th:first-child,.tracking-table td:first-child,
+.tracking-table th:last-child,.tracking-table td:last-child{text-align:center}
+.tracking-table th:first-child,.tracking-table td:first-child{width:44px}
+.tracking-table th:last-child,.tracking-table td:last-child{width:62px}
 .tracking-table td{height:36px;padding:5px 8px;border-bottom:1px solid var(--border);vertical-align:middle}
 .tracking-table tbody tr:hover td{background:var(--soft)}
 .tracking-table tr:last-child td{border-bottom:0}
+.tracking-table tr.is-favorite td{background:rgba(224,139,0,.055)}
+.tracking-table tr.is-deleted td{color:var(--muted)}
 .tracking-stock{padding:0;border:0;background:transparent;color:var(--fg);font-weight:750}
 .tracking-stock:hover{color:var(--accent)}
 .tracking-code{display:block;color:var(--muted);font-size:9.5px;font-weight:500}
 .tracking-reason{min-width:240px;max-width:360px;white-space:normal;line-height:1.4}
 .tracking-theme{display:block;color:var(--accent2);font-size:10px}
+.tracking-fav-btn,.tracking-row-btn{min-height:28px;padding:3px 8px;font-size:11px;line-height:1.25}
+.tracking-fav-btn{width:30px;padding:2px 0;border-color:transparent;background:transparent;color:var(--muted);font-size:17px}
+.tracking-fav-btn:hover{border-color:transparent;color:#e08b00}
+.tracking-fav-btn.on{color:#e08b00;text-shadow:0 0 10px rgba(224,139,0,.22)}
+.tracking-row-btn.delete{color:var(--muted)}
+.tracking-row-btn.delete:hover{border-color:var(--up);color:var(--up)}
+.tracking-row-btn.restore:hover{border-color:var(--down);color:var(--down)}
+.tracking-sync-tools{display:flex;align-items:center;gap:7px;margin-left:auto}
+.tracking-sync-tools button{min-height:28px;padding:4px 9px;font-size:11px}
+.tracking-sync-state{font-size:10.5px;color:var(--muted);white-space:nowrap}
+.tracking-sync-state[data-state="syncing"]{color:var(--accent)}
+.tracking-sync-state[data-state="synced"]{color:var(--down)}
+.tracking-sync-state[data-state="offline"],.tracking-sync-state[data-state="error"]{color:#b26c00}
 .tracking-tag{display:inline-block;padding:1px 7px;border-radius:999px;font-size:10px;line-height:18px;
   background:var(--soft);color:var(--muted);font-weight:650}
 .tracking-tag.t1{background:rgba(15,159,143,.12);color:var(--accent2)}
@@ -413,6 +434,7 @@ button,.chip,.stock-card,.tabs button{touch-action:manipulation}
   .limit-dist-item b{font-size:14px;margin-top:0;line-height:1.25}
   .lh-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
   .tracking-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tracking-sync-tools{width:100%;margin-left:0;justify-content:flex-end}
   .seat-map-list{grid-template-columns:1fr}
   .mark{width:40px;height:40px;border-radius:12px}
   .brand-chart{width:28px;height:28px}
@@ -587,7 +609,8 @@ button,.chip,.stock-card,.tabs button{touch-action:manipulation}
     <div class="note" style="margin-bottom:9px">
       跟踪近22个交易日沪深主板首板至5板股票，筛选涨停日收盘价≤20元。
       梯队和涨停原因来自公开复盘，后续收益用腾讯不复权日K计算并以涨停日收盘价为基准：
-      红色为正、绿色为负；点击股票可看日线。
+      红色为正、绿色为负；点击股票可看日线。收藏和删除状态会自动同步到同一网址的电脑与手机，
+      删除项可在“已删除”中恢复。
     </div>
     <div class="bar">
       <div class="filters" id="trackingTierFilters" style="margin:0">
@@ -611,7 +634,17 @@ button,.chip,.stock-card,.tabs button{touch-action:manipulation}
         <option value="max5">5日最高涨幅</option>
         <option value="final5">第5日收盘涨幅</option>
       </select>
+      <select id="trackingStatus" aria-label="收藏与删除筛选">
+        <option value="active">正常显示</option>
+        <option value="favorite">只看已收藏</option>
+        <option value="deleted">已删除</option>
+        <option value="all">全部（含已删除）</option>
+      </select>
       <input type="search" id="trackingSearch" placeholder="搜索股票/原因">
+      <div class="tracking-sync-tools">
+        <button type="button" id="trackingSyncNow">同步收藏/删除</button>
+        <span class="tracking-sync-state" id="trackingSyncState" data-state="idle">尚未同步</span>
+      </div>
     </div>
     <div class="tracking-summary" id="trackingSummary"></div>
     <div id="trackingTable"><div class="k" style="padding:14px 2px">正在读取梯队跟踪…</div></div>
@@ -1046,7 +1079,15 @@ let liveFirstBoardPromise = null;
 let liveFirstBoardDay = null;
 let TRACKING_DATA = null;
 let trackingPromise = null;
-const trackingFilter = { tier: 'all', result: 'all', sort: 'date', query: '' };
+const trackingFilter = { tier: 'all', result: 'all', sort: 'date', status: 'active', query: '' };
+const TRACKING_SYNC_URL = 'https://api.npoint.io/9969e7847cdab5424201';
+const TRACKING_SYNC_LOCAL_KEY = 'lbTrackingSyncStateV1';
+let trackingUserState = { schema: 1, items: {}, updatedAt: 0 };
+let trackingSyncBusy = false;
+let trackingSyncQueued = false;
+let trackingSyncClockOffset = 0;
+let trackingSyncLastAt = 0;
+let trackingSyncRetryTimer = null;
 let lianbanSnapshotMerged = false;
 let lianbanSnapshotPromise = null;
 const STOCK_NAMES = {};
@@ -1091,7 +1132,10 @@ function switchView(v) {
   if (v === 'tier') renderTier();
   if (v === 'cases') { renderCases(); loadDabankeData(); }
   if (v === 'longhu') loadLonghu(state.lhDate, false);
-  if (v === 'tracking') renderTracking();
+  if (v === 'tracking') {
+    renderTracking();
+    syncTrackingState(false);
+  }
   if (v === 'board') renderBoard();
   syncHash();
   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -2574,6 +2618,230 @@ function loadTrackingData() {
   return trackingPromise;
 }
 
+function trackingRecordKey(row) {
+  return row.eventDate + '|' + row.boards + '|' + row.code;
+}
+
+function emptyTrackingState() {
+  return { schema: 1, items: {}, updatedAt: 0 };
+}
+
+function normalizeTrackingState(value) {
+  const source = value && typeof value === 'object' ? value : {};
+  const rawItems = source.items && typeof source.items === 'object' ? source.items : {};
+  const items = {};
+  Object.keys(rawItems).forEach(key => {
+    if (!/^\d{4}-\d{2}-\d{2}\|\d+\|[A-Za-z0-9]+$/.test(key)) return;
+    let entry = rawItems[key];
+    if (Array.isArray(entry)) entry = { s: entry[0], t: entry[1] };
+    const state = entry && (entry.s === 'fav' || entry.s === 'del' || entry.s === 'active')
+      ? entry.s : '';
+    const stamp = Number(entry && entry.t);
+    if (!state || !Number.isFinite(stamp) || stamp <= 0) return;
+    items[key] = { s: state, t: Math.floor(stamp) };
+  });
+  const updatedAt = Number(source.updatedAt);
+  return {
+    schema: 1,
+    items,
+    updatedAt: Number.isFinite(updatedAt) && updatedAt > 0 ? Math.floor(updatedAt) : 0,
+  };
+}
+
+function readTrackingLocalState() {
+  try {
+    return normalizeTrackingState(JSON.parse(localStorage.getItem(TRACKING_SYNC_LOCAL_KEY) || 'null'));
+  } catch (error) {
+    return emptyTrackingState();
+  }
+}
+
+function saveTrackingLocalState() {
+  try {
+    localStorage.setItem(TRACKING_SYNC_LOCAL_KEY, JSON.stringify(trackingUserState));
+  } catch (error) { /* 配额或隐私模式下仍可临时使用 */ }
+}
+
+function mergeTrackingStates(first, second) {
+  const merged = emptyTrackingState();
+  [first, second].forEach(source => {
+    const state = normalizeTrackingState(source);
+    merged.updatedAt = Math.max(merged.updatedAt, state.updatedAt);
+    Object.keys(state.items).forEach(key => {
+      const entry = state.items[key];
+      const existing = merged.items[key];
+      if (!existing || entry.t > existing.t) {
+        merged.items[key] = { s: entry.s, t: entry.t };
+        merged.updatedAt = Math.max(merged.updatedAt, entry.t);
+      }
+    });
+  });
+  return merged;
+}
+
+function trackingStateSignature(value) {
+  const state = normalizeTrackingState(value);
+  return JSON.stringify(Object.keys(state.items).sort().map(key => [
+    key,
+    state.items[key].s,
+    state.items[key].t,
+  ]));
+}
+
+function trackingItemState(key) {
+  const item = trackingUserState.items[key];
+  return item ? item.s : 'active';
+}
+
+function trackingUserCounts() {
+  let favorites = 0;
+  let deleted = 0;
+  Object.keys(trackingUserState.items).forEach(key => {
+    const state = trackingUserState.items[key].s;
+    if (state === 'fav') favorites += 1;
+    if (state === 'del') deleted += 1;
+  });
+  return { favorites, deleted };
+}
+
+function writeTrackingItemState(key, state) {
+  if (state !== 'fav' && state !== 'del' && state !== 'active') return;
+  let newest = Math.max(trackingUserState.updatedAt, Date.now() + trackingSyncClockOffset);
+  Object.keys(trackingUserState.items).forEach(itemKey => {
+    newest = Math.max(newest, trackingUserState.items[itemKey].t);
+  });
+  const stamp = newest + 1;
+  trackingUserState.items[key] = { s: state, t: stamp };
+  trackingUserState.updatedAt = stamp;
+  saveTrackingLocalState();
+}
+
+function setTrackingSyncUI(stateName, text) {
+  const el = $('#trackingSyncState');
+  if (!el) return;
+  el.dataset.state = stateName;
+  el.textContent = text;
+  el.title = text;
+}
+
+function trackingSyncTimeText(timestamp) {
+  try {
+    return new Date(timestamp).toLocaleTimeString('zh-CN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
+  } catch (error) {
+    return '';
+  }
+}
+
+async function trackingSyncRequest(method, body) {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = setTimeout(() => {
+    if (controller) controller.abort();
+  }, 20000);
+  const options = {
+    method,
+    cache: 'no-store',
+    headers: { Accept: 'application/json' },
+  };
+  if (body !== undefined) {
+    options.headers['Content-Type'] = 'application/json';
+    options.body = JSON.stringify(body);
+  }
+  if (controller) options.signal = controller.signal;
+  try {
+    const requestUrl = TRACKING_SYNC_URL + '?sync=' + Date.now();
+    const response = await fetch(requestUrl, options);
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const result = await response.json();
+    const serverUpdatedAt = Number(result && result.updatedAt);
+    if (method === 'POST' && Number.isFinite(serverUpdatedAt) && serverUpdatedAt > 0) {
+      trackingSyncClockOffset = serverUpdatedAt - Date.now();
+    }
+    return result;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function syncTrackingState(manual) {
+  if (trackingSyncBusy) {
+    trackingSyncQueued = true;
+    return false;
+  }
+  trackingSyncBusy = true;
+  setTrackingSyncUI('syncing', manual ? '正在同步收藏与删除…' : '正在检查云端同步…');
+  try {
+    const remoteObject = await trackingSyncRequest('GET');
+    const remoteState = normalizeTrackingState(remoteObject);
+    const previousSignature = trackingStateSignature(trackingUserState);
+    const remoteSignature = trackingStateSignature(remoteState);
+    trackingUserState = mergeTrackingStates(trackingUserState, remoteState);
+    const mergedSignature = trackingStateSignature(trackingUserState);
+    const remoteChanged = mergedSignature !== previousSignature;
+    saveTrackingLocalState();
+
+    if (mergedSignature !== remoteSignature) {
+      setTrackingSyncUI('syncing', '正在保存收藏与删除…');
+      const savedObject = await trackingSyncRequest('POST', {
+        schema: 1,
+        items: trackingUserState.items,
+        updatedAt: trackingUserState.updatedAt,
+      });
+      trackingUserState = mergeTrackingStates(
+        trackingUserState,
+        normalizeTrackingState(savedObject)
+      );
+      saveTrackingLocalState();
+    }
+
+    trackingSyncLastAt = Date.now();
+    if (trackingSyncRetryTimer) {
+      clearTimeout(trackingSyncRetryTimer);
+      trackingSyncRetryTimer = null;
+    }
+    const counts = trackingUserCounts();
+    setTrackingSyncUI(
+      'synced',
+      '已同步 ' + trackingSyncTimeText(trackingSyncLastAt) +
+      ' · 收藏 ' + counts.favorites + ' · 删除 ' + counts.deleted
+    );
+    if ((remoteChanged || mergedSignature !== remoteSignature) && state.view === 'tracking') {
+      renderTracking();
+    }
+    return true;
+  } catch (error) {
+    const counts = trackingUserCounts();
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    const label = offline ? '当前离线' : '同步延迟，已保存在本机';
+    setTrackingSyncUI(
+      offline ? 'offline' : 'error',
+      label + ' · 收藏 ' + counts.favorites + ' · 删除 ' + counts.deleted
+    );
+    const el = $('#trackingSyncState');
+    if (el) el.title = label + '：' + (error && error.message || error);
+    if (!offline && document.visibilityState === 'visible' && state.view === 'tracking') {
+      if (!trackingSyncRetryTimer) {
+        trackingSyncRetryTimer = setTimeout(() => {
+          trackingSyncRetryTimer = null;
+          if (document.visibilityState === 'visible' && state.view === 'tracking') {
+            syncTrackingState(false);
+          }
+        }, 6000);
+      }
+    }
+    return false;
+  } finally {
+    trackingSyncBusy = false;
+    if (trackingSyncQueued) {
+      trackingSyncQueued = false;
+      setTimeout(() => syncTrackingState(false), 30);
+    }
+  }
+}
+
 function trackNumber(value) {
   if (value === null || value === undefined || value === '') return null;
   const number = Number(value);
@@ -2601,6 +2869,10 @@ function renderTracking() {
   loadTrackingData().then(data => {
     const query = trackingFilter.query.trim().toLowerCase();
     let rows = data.rows.filter(row => {
+      const itemState = trackingItemState(trackingRecordKey(row));
+      if (trackingFilter.status === 'active' && itemState === 'del') return false;
+      if (trackingFilter.status === 'favorite' && itemState !== 'fav') return false;
+      if (trackingFilter.status === 'deleted' && itemState !== 'del') return false;
       if (trackingFilter.tier !== 'all' && row.boards !== Number(trackingFilter.tier)) return false;
       if (trackingFilter.result !== 'all' && row.result !== trackingFilter.result) return false;
       if (query) {
@@ -2639,17 +2911,35 @@ function renderTracking() {
     ].map(item => '<div class="card"><span>' + item[0] + '</span><b>' + item[1] + '</b></div>').join('');
 
     if (!rows.length) {
-      box.innerHTML = '<div class="k" style="padding:14px 2px">当前条件下没有跟踪样本。</div>';
+      const emptyText = trackingFilter.status === 'deleted'
+        ? '还没有删除任何跟踪标的。'
+        : trackingFilter.status === 'favorite'
+          ? '还没有收藏跟踪标的。点击表格最前面的 ☆ 即可收藏。'
+          : '当前条件下没有跟踪样本。';
+      box.innerHTML = '<div class="k" style="padding:14px 2px">' + emptyText + '</div>';
       return;
     }
     const syms = rows.map(row => row.sym);
     const body = rows.map(row => {
       STOCK_NAMES[row.sym] = row.name;
+      const key = trackingRecordKey(row);
+      const itemState = trackingItemState(key);
+      const isFavorite = itemState === 'fav';
+      const isDeleted = itemState === 'del';
       const tierClass = 't' + Math.max(1, Math.min(5, row.boards));
       const resultClass = row.result === '晋级封板' ? 'ok' :
         row.result === '冲板未封' ? 'hit' : row.result === '未晋级' ? 'bad' : '';
       const partial = row.trackDays < 5 ? '已跟踪' + row.trackDays + '/5日' : '';
-      return '<tr>' +
+      const rowClass = isFavorite ? 'is-favorite' : isDeleted ? 'is-deleted' : '';
+      const favoriteLabel = isDeleted ? '已删除标的，恢复后可收藏' : isFavorite ? '取消收藏' : '收藏';
+      const action = isDeleted ? 'restore' : 'delete';
+      const actionLabel = isDeleted ? '恢复' : '删除';
+      return '<tr' + (rowClass ? ' class="' + rowClass + '"' : '') + '>' +
+        '<td><button type="button" class="tracking-fav-btn' + (isFavorite ? ' on' : '') +
+        '" data-track-action="favorite" data-track-key="' + esc(key) + '"' +
+        ' aria-label="' + favoriteLabel + '" aria-pressed="' + (isFavorite ? 'true' : 'false') + '"' +
+        ' title="' + favoriteLabel + '"' + (isDeleted ? ' disabled' : '') + '>' +
+        (isFavorite ? '★' : '☆') + '</button></td>' +
         '<td>' + esc(row.eventDate) + '</td>' +
         '<td><span class="tracking-tag ' + tierClass + '">' + esc(row.tier) + '</span></td>' +
         '<td><button type="button" class="tracking-stock" data-track-sym="' + esc(row.sym) +
@@ -2665,12 +2955,15 @@ function renderTracking() {
         trackPctCell(row.max5, partial) +
         trackPctCell(row.final5, partial) +
         trackPctCell(row.min5) +
+        '<td><button type="button" class="tracking-row-btn ' + action +
+        '" data-track-action="' + action + '" data-track-key="' + esc(key) + '">' +
+        actionLabel + '</button></td>' +
         '</tr>';
     }).join('');
     box.innerHTML = '<div class="tracking-table-wrap"><table class="tracking-table">' +
-      '<thead><tr><th>涨停日</th><th>梯队</th><th>股票</th><th>涨停原因</th><th>涨停价</th>' +
+      '<thead><tr><th>收藏</th><th>涨停日</th><th>梯队</th><th>股票</th><th>涨停原因</th><th>涨停价</th>' +
       '<th>次日开盘</th><th>次日结果</th><th>次日收盘</th><th>后3日最高</th>' +
-      '<th>后5日最高</th><th>第5日收盘</th><th>后5日最低</th></tr></thead>' +
+      '<th>后5日最高</th><th>第5日收盘</th><th>后5日最低</th><th>操作</th></tr></thead>' +
       '<tbody>' + body + '</tbody></table></div>';
     $$('#trackingTable .tracking-stock').forEach(button => {
       button.addEventListener('click', () => {
@@ -3459,6 +3752,31 @@ async function syncCloudPage(manual) {
 /* ---------------- 事件 ---------------- */
 function bind() {
   $$('#tabs button').forEach(b => b.addEventListener('click', () => switchView(b.dataset.view)));
+  $('#trackingStatus').addEventListener('change', event => {
+    trackingFilter.status = event.target.value;
+    renderTracking();
+  });
+  $('#trackingSyncNow').addEventListener('click', () => syncTrackingState(true));
+  $('#trackingTable').addEventListener('click', event => {
+    const button = event.target.closest && event.target.closest('[data-track-action]');
+    if (!button || button.disabled) return;
+    const key = button.dataset.trackKey;
+    const action = button.dataset.trackAction;
+    if (!key) return;
+    if (action === 'favorite') {
+      const current = trackingItemState(key);
+      if (current === 'del') return;
+      writeTrackingItemState(key, current === 'fav' ? 'active' : 'fav');
+    } else if (action === 'delete') {
+      writeTrackingItemState(key, 'del');
+    } else if (action === 'restore') {
+      writeTrackingItemState(key, 'active');
+    } else {
+      return;
+    }
+    renderTracking();
+    syncTrackingState(false);
+  });
   $$('#trackingTierFilters button').forEach(button => {
     button.addEventListener('click', () => {
       trackingFilter.tier = button.dataset.trackTier;
@@ -3603,6 +3921,12 @@ if (/^https?:/.test(location.protocol) && 'serviceWorker' in navigator) {
 /* ---------------- 启动 ---------------- */
 function init() {
   state.lhDate = localDateString();
+  trackingUserState = readTrackingLocalState();
+  const localCounts = trackingUserCounts();
+  setTrackingSyncUI(
+    'idle',
+    '正在等待同步 · 收藏 ' + localCounts.favorites + ' · 删除 ' + localCounts.deleted
+  );
   renderMeta();
   syncDateSelect();
   bind();
@@ -3613,7 +3937,10 @@ function init() {
   if (v === 'tier') renderTier();
   else if (v === 'cases') { renderCases(); loadDabankeData(); }
   else if (v === 'longhu') loadLonghu(state.lhDate, false);
-  else if (v === 'tracking') renderTracking();
+  else if (v === 'tracking') {
+    renderTracking();
+    syncTrackingState(false);
+  }
   else if (v === 'board') renderBoard(true);
   syncHash();
   loadLianbanSnapshot().catch(() => { });
@@ -3630,8 +3957,19 @@ function init() {
     }
   } catch (e) { }
   setInterval(() => syncCloudPage(false), 5 * 60 * 1000);
+  setInterval(() => {
+    if (document.visibilityState === 'visible' && state.view === 'tracking') {
+      syncTrackingState(false);
+    }
+  }, 30 * 1000);
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') syncCloudPage(false);
+    if (document.visibilityState === 'visible') {
+      syncCloudPage(false);
+      if (state.view === 'tracking') syncTrackingState(false);
+    }
+  });
+  window.addEventListener('online', () => {
+    if (state.view === 'tracking') syncTrackingState(false);
   });
 }
 init();
