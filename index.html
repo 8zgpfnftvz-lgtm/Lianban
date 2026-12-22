@@ -624,7 +624,7 @@ button,.chip,.stock-card,.tabs button{touch-action:manipulation}
     <div class="note" style="margin-bottom:9px">
       跟踪近22个交易日沪深主板首板至5板股票，筛选涨停日收盘价≤20元。
       梯队和涨停原因来自公开复盘，后续收益用腾讯不复权日K计算并以涨停日收盘价为基准：
-      红色为正、绿色为负；点击股票可看日线，点击表头可切换升序或降序。
+      红色为正、绿色为负；涨幅为最新交易日当日涨幅。点击股票可看日线，点击表头可切换升序或降序。
       收藏和删除状态会自动同步到同一网址的电脑与手机，
       删除项可在“已删除”中恢复。
     </div>
@@ -1043,12 +1043,19 @@ let trackingPromise = null;
 const trackingFilter = { tier: 'all', result: 'all', sort: 'date', sortDir: 'desc', status: 'active', query: '' };
 const TRACKING_SYNC_URL = 'https://api.npoint.io/9969e7847cdab5424201';
 const TRACKING_SYNC_LOCAL_KEY = 'lbTrackingSyncStateV1';
+const TRACKING_QUOTES_CACHE_KEY = 'lbTrackingQuotesV1';
+const TRACKING_QUOTES_TTL = 2 * 60 * 1000;
 let trackingUserState = { schema: 1, items: {}, updatedAt: 0 };
 let trackingSyncBusy = false;
 let trackingSyncQueued = false;
 let trackingSyncClockOffset = 0;
 let trackingSyncLastAt = 0;
 let trackingSyncRetryTimer = null;
+let TRACKING_QUOTES = {};
+let trackingQuotesDay = '';
+let trackingQuotesFetchedAt = 0;
+let trackingQuotesLastTryAt = 0;
+let trackingQuotesPromise = null;
 let lianbanSnapshotMerged = false;
 let lianbanSnapshotPromise = null;
 const STOCK_NAMES = {};
@@ -2087,11 +2094,13 @@ function navigateStock(delta) {
   if (m.sym === null || next < 0 || next >= m.list.length) return;
   const nextSym = m.list[next];
   const context = m.trackingContext;
+  const nextKey = lookupTrackingModalKey(context, nextSym, m.focusDate);
+  const nextFocus = nextKey ? nextKey.split('|')[0] : m.focusDate;
   const nextContext = context ? {
     lookup: context.lookup,
-    key: lookupTrackingModalKey(context, nextSym, m.focusDate),
+    key: nextKey,
   } : null;
-  openStock(nextSym, m.list.slice(), m.focusDate, nextContext ? { trackingContext: nextContext } : null);
+  openStock(nextSym, m.list.slice(), nextFocus, nextContext ? { trackingContext: nextContext } : null);
 }
 function closeModal() {
   $('#modal').hidden = true;
@@ -2117,7 +2126,28 @@ function focusWindow(bars, focusDate, before, after) {
   if (idx < 0) idx = 0;
   const start = Math.max(0, idx - before);
   const end = Math.min(bars.length, idx + after + 1);
-  return { data: bars.slice(start, end), selIdx: idx - start, actualDate: bars[idx] ? bars[idx][0] : focusDate };
+  return {
+    data: bars.slice(start, end),
+    selIdx: idx - start,
+    actualDate: bars[idx] ? bars[idx][0] : focusDate,
+    start,
+  };
+}
+function dailyBarPct(bars, index) {
+  if (!bars || index <= 0 || index >= bars.length) return null;
+  const previousClose = Number(bars[index - 1] && bars[index - 1][2]);
+  const close = Number(bars[index] && bars[index][2]);
+  if (!Number.isFinite(previousClose) || previousClose === 0 || !Number.isFinite(close)) return null;
+  return (close / previousClose - 1) * 100;
+}
+function dailyPctMarkup(value) {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) {
+    return '<span style="color:var(--muted)">—</span>';
+  }
+  const number = Number(value);
+  const color = number > 0 ? 'var(--up)' : number < 0 ? 'var(--down)' : 'var(--fg)';
+  const text = (number > 0 ? '+' : '') + number.toFixed(2) + '%';
+  return '<span style="color:' + color + '">' + text + '</span>';
 }
 function renderBig() {
   const bars = state.modal.bars;
@@ -2188,7 +2218,9 @@ function renderBig() {
     '<span><i style="background:' + x[0] + '"></i>' + x[1] + '</span>').join('') +
     '<span style="margin-left:auto">不复权 · 最近' + n + '根</span>';
   const active = data[selIdx] || data[n - 1];
-  $('#mOhlc').textContent = '定位 ' + active[0] + ' 开' + active[1].toFixed(2) + ' 收' + active[2].toFixed(2) +
+  const activePct = dailyBarPct(bars, focus.start + (selIdx >= 0 ? selIdx : n - 1));
+  $('#mOhlc').innerHTML = '定位 ' + esc(active[0]) + ' 涨幅' + dailyPctMarkup(activePct) +
+    ' 开' + active[1].toFixed(2) + ' 收' + active[2].toFixed(2) +
     ' 高' + active[3].toFixed(2) + ' 低' + active[4].toFixed(2) + ' 量' + (active[5] / 1e4).toFixed(1) + '万手';
   const svgEl = $('#mChart');
   svgEl.onmousemove = ev => {
@@ -2208,7 +2240,10 @@ function renderBig() {
     tip.style.display = 'block';
     tip.style.left = (rect.left ? (cx / W * rect.width) : 0) + 'px';
     tip.style.top = (ev.clientY - rect.top) + 'px';
-    tip.innerHTML = b[0] + '<br>开' + b[1].toFixed(2) + ' 收' + b[2].toFixed(2) + '<br>高' + b[3].toFixed(2) + ' 低' + b[4].toFixed(2) +
+    const pct = dailyBarPct(bars, focus.start + i);
+    tip.innerHTML = esc(b[0]) + '<br>涨幅' + dailyPctMarkup(pct) +
+      ' 开' + b[1].toFixed(2) + ' 收' + b[2].toFixed(2) +
+      '<br>高' + b[3].toFixed(2) + ' 低' + b[4].toFixed(2) +
       '<br>量' + (b[5] / 1e4).toFixed(1) + '万手';
   };
   svgEl.onmouseleave = () => {
@@ -2625,6 +2660,126 @@ function loadTrackingData() {
   return trackingPromise;
 }
 
+function loadTrackingQuotesCache() {
+  try {
+    const cached = JSON.parse(localStorage.getItem(TRACKING_QUOTES_CACHE_KEY) || 'null');
+    const quotes = cached && cached.quotes && typeof cached.quotes === 'object' ? cached.quotes : {};
+    const normalized = {};
+    Object.keys(quotes).forEach(sym => {
+      const value = Number(quotes[sym]);
+      if (Number.isFinite(value)) normalized[sym] = value;
+    });
+    TRACKING_QUOTES = normalized;
+    trackingQuotesDay = cached && cached.day || '';
+    trackingQuotesFetchedAt = Number(cached && cached.fetchedAt) || 0;
+  } catch (error) {
+    TRACKING_QUOTES = {};
+    trackingQuotesDay = '';
+    trackingQuotesFetchedAt = 0;
+  }
+}
+
+function saveTrackingQuotesCache() {
+  try {
+    localStorage.setItem(TRACKING_QUOTES_CACHE_KEY, JSON.stringify({
+      day: trackingQuotesDay,
+      fetchedAt: trackingQuotesFetchedAt,
+      quotes: TRACKING_QUOTES,
+    }));
+  } catch (error) { /* 配额或隐私模式下仅临时使用 */ }
+}
+
+function trackingQuotePct(sym) {
+  if (!Object.prototype.hasOwnProperty.call(TRACKING_QUOTES, sym)) return null;
+  const value = Number(TRACKING_QUOTES[sym]);
+  return Number.isFinite(value) ? value : null;
+}
+
+function fetchTencentQuoteBatch(batch) {
+  return new Promise(resolve => {
+    const script = document.createElement('script');
+    let done = false;
+    const timer = setTimeout(() => finish({}), 10000);
+    function cleanup() {
+      if (script.parentNode) script.parentNode.removeChild(script);
+      batch.forEach(sym => {
+        try { delete window['v_' + sym]; } catch (error) { window['v_' + sym] = undefined; }
+      });
+    }
+    function finish(result) {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      cleanup();
+      resolve(result);
+    }
+    script.async = true;
+    script.charset = 'gbk';
+    script.onload = () => {
+      const result = {};
+      batch.forEach(sym => {
+        const raw = window['v_' + sym];
+        if (typeof raw !== 'string') return;
+        const parts = raw.split('~');
+        const pct = Number(parts[32]);
+        if (parts.length > 32 && Number.isFinite(pct)) result[sym] = pct;
+      });
+      finish(result);
+    };
+    script.onerror = () => finish({});
+    script.src = 'https://qt.gtimg.cn/q=' + batch.join(',') + '&_=' + Date.now();
+    document.head.appendChild(script);
+  });
+}
+
+function fetchTrackingQuotes(symbols) {
+  const unique = Array.from(new Set((symbols || []).filter(Boolean)));
+  const batches = [];
+  for (let index = 0; index < unique.length; index += 80) {
+    batches.push(unique.slice(index, index + 80));
+  }
+  return Promise.all(batches.map(fetchTencentQuoteBatch)).then(results => {
+    const merged = {};
+    results.forEach(result => Object.assign(merged, result));
+    return merged;
+  });
+}
+
+function requestTrackingQuotes(force) {
+  const now = Date.now();
+  const today = localDateString();
+  const fresh = trackingQuotesDay === today &&
+    trackingQuotesFetchedAt > 0 &&
+    now - trackingQuotesFetchedAt < TRACKING_QUOTES_TTL &&
+    Object.keys(TRACKING_QUOTES).length > 0;
+  if (!force && (fresh || trackingQuotesPromise)) {
+    return trackingQuotesPromise || Promise.resolve(false);
+  }
+  if (!force && now - trackingQuotesLastTryAt < 30000) return Promise.resolve(false);
+  if (trackingQuotesPromise) return trackingQuotesPromise;
+  trackingQuotesLastTryAt = now;
+  const task = loadTrackingData()
+    .then(data => fetchTrackingQuotes(data.rows.map(row => row.sym)))
+    .then(quotes => {
+      const count = Object.keys(quotes).length;
+      if (count) {
+        if (trackingQuotesDay !== today) TRACKING_QUOTES = {};
+        Object.assign(TRACKING_QUOTES, quotes);
+        trackingQuotesDay = today;
+        trackingQuotesFetchedAt = Date.now();
+        saveTrackingQuotesCache();
+      }
+      return count > 0;
+    })
+    .catch(() => false);
+  trackingQuotesPromise = task;
+  task.then(() => {
+    trackingQuotesPromise = null;
+    if (state.view === 'tracking') renderTracking();
+  });
+  return task;
+}
+
 function trackingRecordKey(row) {
   return row.eventDate + '|' + row.boards + '|' + row.code;
 }
@@ -2894,7 +3049,7 @@ function trackingSortValue(row, key) {
   if (key === 'date') return row.eventDate;
   if (key === 'boards') return trackNumber(row.boards);
   if (key === 'name') return row.name;
-  if (key === 'change') return trackPercentNumber(row.change);
+  if (key === 'change') return trackingQuotePct(row.sym);
   if (key === 'price') return trackNumber(row.price);
   if (key === 'reason') return [row.theme, row.reason].filter(Boolean).join(' ');
   if (key === 'nextOpen') return trackNumber(row.nextOpen);
@@ -2943,6 +3098,7 @@ function renderTracking() {
   if (!box) return;
   $('#trackingBadge').textContent = '加载中…';
   loadTrackingData().then(data => {
+    requestTrackingQuotes(false);
     const query = trackingFilter.query.trim().toLowerCase();
     let rows = data.rows.filter(row => {
       const itemState = trackingItemState(trackingRecordKey(row));
@@ -3015,7 +3171,7 @@ function renderTracking() {
         '" data-track-date="' + esc(row.eventDate) + '" data-track-key="' + esc(key) + '">' +
         esc(row.name) +
         '<span class="tracking-code">' + esc(row.code) + '</span></button></td>' +
-        trackPctCell(trackPercentNumber(row.change)) +
+        trackPctCell(trackingQuotePct(row.sym)) +
         '<td class="tracking-num">' + row.price.toFixed(2) + '</td>' +
         '<td class="tracking-reason"><span class="tracking-theme">' + esc(row.theme || '—') + '</span>' +
         esc(row.reason || row.theme || '—') + '</td>' +
@@ -3935,10 +4091,28 @@ function bind() {
     if (past) { selectDate(past.breakDate); syncDateSelect(); }
   });
   $('#mTrackDelete').addEventListener('click', () => {
-    const key = state.modal.trackingKey;
+    const modal = state.modal;
+    const key = modal.trackingKey;
     if (!key) return;
-    const nextState = trackingItemState(key) === 'del' ? 'active' : 'del';
-    writeTrackingItemState(key, nextState);
+    const deleting = trackingItemState(key) !== 'del';
+    writeTrackingItemState(key, deleting ? 'del' : 'active');
+    const nextSym = modal.list[modal.idx + 1] || modal.list[modal.idx - 1] || null;
+    if (deleting && nextSym) {
+      const nextList = modal.list.filter(sym => sym !== modal.sym);
+      const context = modal.trackingContext;
+      const nextKey = lookupTrackingModalKey(context, nextSym, modal.focusDate);
+      const nextFocus = nextKey ? nextKey.split('|')[0] : modal.focusDate;
+      const nextContext = context ? { lookup: context.lookup, key: nextKey } : null;
+      if (state.view === 'tracking') renderTracking();
+      openStock(
+        nextSym,
+        nextList,
+        nextFocus,
+        nextContext ? { trackingContext: nextContext } : null
+      );
+      syncTrackingState(false);
+      return;
+    }
     closeModal();
     if (state.view === 'tracking') renderTracking();
     syncTrackingState(false);
@@ -4015,6 +4189,7 @@ if (/^https?:/.test(location.protocol) && 'serviceWorker' in navigator) {
 function init() {
   state.lhDate = localDateString();
   trackingUserState = readTrackingLocalState();
+  loadTrackingQuotesCache();
   const localCounts = trackingUserCounts();
   setTrackingSyncUI(
     'idle',
@@ -4053,12 +4228,16 @@ function init() {
   setInterval(() => {
     if (document.visibilityState === 'visible' && state.view === 'tracking') {
       syncTrackingState(false);
+      requestTrackingQuotes(false);
     }
   }, 30 * 1000);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       syncCloudPage(false);
-      if (state.view === 'tracking') syncTrackingState(false);
+      if (state.view === 'tracking') {
+        syncTrackingState(false);
+        requestTrackingQuotes(false);
+      }
     }
   });
   window.addEventListener('online', () => {
