@@ -264,6 +264,7 @@ section[hidden]{display:none!important}
 .tracking-tag.ok{background:rgba(229,72,77,.14);color:var(--up)}
 .tracking-tag.hit{background:rgba(224,139,0,.16);color:#b26c00}
 .tracking-tag.bad{background:rgba(15,159,114,.12);color:var(--down)}
+.tracking-merge-note{display:block;margin-top:2px;color:var(--muted);font-size:9px;line-height:1.3}
 .tracking-num{font-variant-numeric:tabular-nums;font-weight:650}
 .tracking-partial{font-size:9px;color:var(--muted);display:block}
 .first-board-section{margin-top:20px;padding-top:15px;border-top:1px solid var(--border)}
@@ -1401,7 +1402,22 @@ function limitLifecycleViewPwa() {
   };
 }
 
-function renderLimitLifecyclePwa() {
+function scrollLimitChartToEdge(latest) {
+  const chart = $('#limitChart');
+  const wrap = chart && chart.parentElement;
+  if (!wrap) return;
+  const apply = () => {
+    wrap.scrollLeft = latest ? Math.max(0, wrap.scrollWidth - wrap.clientWidth) : 0;
+  };
+  apply();
+  requestAnimationFrame(() => {
+    apply();
+    requestAnimationFrame(apply);
+  });
+  setTimeout(apply, 120);
+}
+
+function renderLimitLifecyclePwa(scrollToLatest) {
   const view = limitLifecycleViewPwa();
   const dates = view.dates || [];
   const rows = view.rows || [];
@@ -1545,11 +1561,12 @@ function renderLimitLifecyclePwa() {
   more.textContent = more.disabled ? '已到最早' : '← 更早';
   const latest = $('#limitLatest');
   if (latest) latest.disabled = LIMIT_DAYS <= LIMIT_DEFAULT;
+  scrollLimitChartToEdge(scrollToLatest !== false);
 }
 
 function renderBoard() {
   if (state.view === 'board') state.date = DAYS[N - 1];
-  renderLimitLifecyclePwa();
+  renderLimitLifecyclePwa(true);
   clearTimeout(firstBoardIdleTimer);
   firstBoardIdleTimer = setTimeout(renderFirstBoards, 80);
 }
@@ -1557,7 +1574,7 @@ function renderBoard() {
 function loadMoreLimitHistory() {
   if (LIMIT_DAYS >= N) return;
   LIMIT_DAYS = Math.min(N, LIMIT_DAYS + LIMIT_STEP);
-  renderLimitLifecyclePwa();
+  renderLimitLifecyclePwa(false);
 }
 
 function resetLimitHistory() {
@@ -2047,6 +2064,12 @@ function lookupTrackingModalKey(context, sym, focusDate) {
   return context.lookup[sym + '|' + focusDate] || context.lookup[sym] || null;
 }
 
+function trackingModalItemState() {
+  const context = state.modal.trackingContext;
+  const key = state.modal.trackingKey || (context && context.key) || null;
+  return trackingCombinedState(key, context && context.legacyKeys);
+}
+
 function updateModalTrackingDelete() {
   const button = $('#mTrackDelete');
   if (!button) return;
@@ -2056,7 +2079,7 @@ function updateModalTrackingDelete() {
     button.classList.remove('restore');
     return;
   }
-  const deleted = trackingItemState(key) === 'del';
+  const deleted = trackingModalItemState() === 'del';
   button.hidden = false;
   button.disabled = false;
   button.textContent = deleted ? '恢复' : '删除';
@@ -2115,9 +2138,13 @@ function navigateStock(delta) {
   const nextSym = m.list[next];
   const context = m.trackingContext;
   const nextKey = lookupTrackingModalKey(context, nextSym, m.focusDate);
-  const nextFocus = nextKey ? nextKey.split('|')[0] : m.focusDate;
+  const nextFocus = (context && context.dates && context.dates[nextSym]) ||
+    (nextKey && /^\d{4}-\d{2}-\d{2}\|/.test(nextKey) ? nextKey.split('|')[0] : m.focusDate);
   const nextContext = context ? {
     lookup: context.lookup,
+    dates: context.dates,
+    legacyKeysBySym: context.legacyKeysBySym,
+    legacyKeys: context.legacyKeysBySym && context.legacyKeysBySym[nextSym],
     key: nextKey,
   } : null;
   openStock(nextSym, m.list.slice(), nextFocus, nextContext ? { trackingContext: nextContext } : null);
@@ -2826,6 +2853,10 @@ function trackingRecordKey(row) {
   return row.eventDate + '|' + row.boards + '|' + row.code;
 }
 
+function trackingStockKey(sym) {
+  return 'stock|' + sym;
+}
+
 function emptyTrackingState() {
   return { schema: 1, items: {}, updatedAt: 0 };
 }
@@ -2835,7 +2866,7 @@ function normalizeTrackingState(value) {
   const rawItems = source.items && typeof source.items === 'object' ? source.items : {};
   const items = {};
   Object.keys(rawItems).forEach(key => {
-    if (!/^\d{4}-\d{2}-\d{2}\|\d+\|[A-Za-z0-9]+$/.test(key)) return;
+    if (!/^(?:\d{4}-\d{2}-\d{2}\|\d+\|[A-Za-z0-9]+|stock\|(?:sh|sz|bj)\d{6})$/.test(key)) return;
     let entry = rawItems[key];
     if (Array.isArray(entry)) entry = { s: entry[0], t: entry[1] };
     const state = entry && (entry.s === 'fav' || entry.s === 'del' || entry.s === 'active')
@@ -2897,11 +2928,43 @@ function trackingItemState(key) {
   return item ? item.s : 'active';
 }
 
+function trackingCombinedState(stockKey, legacyKeys) {
+  if (stockKey && Object.prototype.hasOwnProperty.call(trackingUserState.items, stockKey)) {
+    return trackingUserState.items[stockKey].s;
+  }
+  let newest = 0;
+  let state = 'active';
+  (legacyKeys || []).forEach(key => {
+    const item = trackingUserState.items[key];
+    if (item && item.t > newest) {
+      newest = item.t;
+      state = item.s;
+    }
+  });
+  return state;
+}
+
 function trackingUserCounts() {
+  const stockStates = new Map();
+  const legacyStates = new Map();
+  Object.keys(trackingUserState.items).forEach(key => {
+    const item = trackingUserState.items[key];
+    if (key.startsWith('stock|')) {
+      stockStates.set(key.slice(6).slice(2), item.s);
+      return;
+    }
+    const parts = key.split('|');
+    const code = parts[2] || '';
+    if (!code) return;
+    const old = legacyStates.get(code);
+    if (!old || item.t > old.t) legacyStates.set(code, item);
+  });
+  const states = new Map();
+  legacyStates.forEach((item, code) => states.set(code, item.s));
+  stockStates.forEach((state, code) => states.set(code, state));
   let favorites = 0;
   let deleted = 0;
-  Object.keys(trackingUserState.items).forEach(key => {
-    const state = trackingUserState.items[key].s;
+  states.forEach(state => {
     if (state === 'fav') favorites += 1;
     if (state === 'del') deleted += 1;
   });
@@ -3135,6 +3198,37 @@ function trackingSortHeader(key, label) {
     '<span class="tracking-sort-mark" aria-hidden="true">' + mark + '</span></button></th>';
 }
 
+function mergeTrackingRows(rows, stateRows) {
+  const grouped = new Map();
+  const legacyBySym = new Map();
+  (stateRows || rows).forEach(row => {
+    if (!legacyBySym.has(row.sym)) legacyBySym.set(row.sym, []);
+    legacyBySym.get(row.sym).push(trackingRecordKey(row));
+  });
+  rows.forEach(row => {
+    if (!grouped.has(row.sym)) grouped.set(row.sym, []);
+    grouped.get(row.sym).push(row);
+  });
+  return Array.from(grouped.entries()).map(([sym, items]) => {
+    const history = items.slice().sort((a, b) =>
+      a.eventDate.localeCompare(b.eventDate) || a.boards - b.boards
+    );
+    const latest = items.slice().sort((a, b) =>
+      b.eventDate.localeCompare(a.eventDate) || b.boards - a.boards
+    )[0];
+    const stockKey = trackingStockKey(sym);
+    const legacyKeys = legacyBySym.get(sym) || history.map(trackingRecordKey);
+    return {
+      ...latest,
+      trackingKey: stockKey,
+      trackingRows: history,
+      legacyKeys,
+      mergedCount: history.length,
+      itemState: trackingCombinedState(stockKey, legacyKeys),
+    };
+  });
+}
+
 function renderTracking() {
   const box = $('#trackingTable');
   if (!box) return;
@@ -3143,16 +3237,18 @@ function renderTracking() {
     requestTrackingQuotes(false);
     const query = trackingFilter.query.trim().toLowerCase();
     let rows = data.rows.filter(row => {
-      const itemState = trackingItemState(trackingRecordKey(row));
-      if (trackingFilter.status === 'active' && itemState === 'del') return false;
-      if (trackingFilter.status === 'favorite' && itemState !== 'fav') return false;
-      if (trackingFilter.status === 'deleted' && itemState !== 'del') return false;
       if (trackingFilter.tier !== 'all' && row.boards !== Number(trackingFilter.tier)) return false;
       if (trackingFilter.result !== 'all' && row.result !== trackingFilter.result) return false;
       if (query) {
         const text = [row.code, row.name, row.theme, row.reason].join(' ').toLowerCase();
         if (!text.includes(query)) return false;
       }
+      return true;
+    });
+    rows = mergeTrackingRows(rows, data.rows).filter(row => {
+      if (trackingFilter.status === 'active' && row.itemState === 'del') return false;
+      if (trackingFilter.status === 'favorite' && row.itemState !== 'fav') return false;
+      if (trackingFilter.status === 'deleted' && row.itemState !== 'del') return false;
       return true;
     });
     rows = rows.slice();
@@ -3162,9 +3258,10 @@ function renderTracking() {
     const sealed = withNext.filter(row => row.result === '晋级封板').length;
     const avg5High = averageTrack(rows, 'max5');
     const avg5Close = averageTrack(rows, 'final5');
+    const uniqueStockCount = new Set(data.rows.map(row => row.sym)).size;
     $('#trackingBadge').textContent =
       data.from.slice(5).replace('-', '/') + '–' + data.to.slice(5).replace('-', '/') +
-      ' · ' + data.rows.length + '只 · ≤' + data.priceLimit + '元';
+      ' · ' + uniqueStockCount + '只 · ' + data.rows.length + '条记录 · ≤' + data.priceLimit + '元';
     $('#trackingSummary').innerHTML = [
       ['当前筛选样本', rows.length + '只'],
       ['次日晋级封板', withNext.length ? sealed + '/' + withNext.length + ' · ' + (sealed / withNext.length * 100).toFixed(1) + '%' : '—'],
@@ -3183,32 +3280,45 @@ function renderTracking() {
     }
     const syms = rows.map(row => row.sym);
     const trackingLookup = {};
+    const trackingDates = {};
+    const trackingLegacyKeysBySym = {};
     rows.forEach(row => {
-      const key = trackingRecordKey(row);
+      const key = row.trackingKey;
       trackingLookup[row.sym + '|' + row.eventDate] = key;
-      if (!trackingLookup[row.sym]) trackingLookup[row.sym] = key;
+      trackingLookup[row.sym] = key;
+      trackingDates[row.sym] = row.eventDate;
+      trackingLegacyKeysBySym[row.sym] = row.legacyKeys;
     });
     const body = rows.map(row => {
       STOCK_NAMES[row.sym] = row.name;
-      const key = trackingRecordKey(row);
-      const itemState = trackingItemState(key);
+      const key = row.trackingKey;
+      const itemState = row.itemState;
       const isFavorite = itemState === 'fav';
       const isDeleted = itemState === 'del';
       const tierClass = 't' + Math.max(1, Math.min(5, row.boards));
       const resultClass = row.result === '晋级封板' ? 'ok' :
         row.result === '冲板未封' ? 'hit' : row.result === '未晋级' ? 'bad' : '';
+      const mergedHistory = row.trackingRows.map(historyRow =>
+        fmtMD(historyRow.eventDate) + ' ' + historyRow.tier
+      ).join(' → ');
+      const mergeNote = row.mergedCount > 1
+        ? '<span class="tracking-merge-note" title="' + esc(mergedHistory) + '">合并' +
+          row.mergedCount + '次</span>'
+        : '';
       const rowClass = isFavorite ? 'is-favorite' : isDeleted ? 'is-deleted' : '';
       const favoriteLabel = isDeleted ? '已删除标的，恢复后可收藏' : isFavorite ? '取消收藏' : '收藏';
       const action = isDeleted ? 'restore' : 'delete';
       const actionLabel = isDeleted ? '恢复' : '删除';
       return '<tr' + (rowClass ? ' class="' + rowClass + '"' : '') + '>' +
         '<td><button type="button" class="tracking-fav-btn' + (isFavorite ? ' on' : '') +
-        '" data-track-action="favorite" data-track-key="' + esc(key) + '"' +
+        '" data-track-action="favorite" data-track-key="' + esc(key) +
+        '" data-track-state="' + esc(itemState) + '"' +
         ' aria-label="' + favoriteLabel + '" aria-pressed="' + (isFavorite ? 'true' : 'false') + '"' +
         ' title="' + favoriteLabel + '"' + (isDeleted ? ' disabled' : '') + '>' +
         (isFavorite ? '★' : '☆') + '</button></td>' +
         '<td>' + esc(row.eventDate) + '</td>' +
-        '<td><span class="tracking-tag ' + tierClass + '">' + esc(row.tier) + '</span></td>' +
+        '<td><span class="tracking-tag ' + tierClass + '">' + esc(row.tier) + '</span>' +
+        mergeNote + '</td>' +
         '<td><button type="button" class="tracking-stock" data-track-sym="' + esc(row.sym) +
         '" data-track-date="' + esc(row.eventDate) + '" data-track-key="' + esc(key) + '">' +
         esc(row.name) +
@@ -3221,7 +3331,8 @@ function renderTracking() {
         '<td><span class="tracking-tag ' + resultClass + '">' + esc(row.result) + '</span></td>' +
         trackPctCell(row.nextClose) +
         '<td><button type="button" class="tracking-row-btn ' + action +
-        '" data-track-action="' + action + '" data-track-key="' + esc(key) + '">' +
+        '" data-track-action="' + action + '" data-track-key="' + esc(key) +
+        '" data-track-state="' + esc(itemState) + '">' +
         actionLabel + '</button></td>' +
         '</tr>';
     }).join('');
@@ -3243,6 +3354,9 @@ function renderTracking() {
         openStock(button.dataset.trackSym, syms, button.dataset.trackDate, {
           trackingContext: {
             lookup: trackingLookup,
+            dates: trackingDates,
+            legacyKeysBySym: trackingLegacyKeysBySym,
+            legacyKeys: trackingLegacyKeysBySym[button.dataset.trackSym],
             key: button.dataset.trackKey,
           },
         });
@@ -4113,7 +4227,7 @@ function bind() {
     const action = button.dataset.trackAction;
     if (!key) return;
     if (action === 'favorite') {
-      const current = trackingItemState(key);
+      const current = button.dataset.trackState || trackingItemState(key);
       if (current === 'del') return;
       writeTrackingItemState(key, current === 'fav' ? 'active' : 'fav');
     } else if (action === 'delete') {
@@ -4197,15 +4311,22 @@ function bind() {
     const modal = state.modal;
     const key = modal.trackingKey;
     if (!key) return;
-    const deleting = trackingItemState(key) !== 'del';
+    const deleting = trackingModalItemState() !== 'del';
     writeTrackingItemState(key, deleting ? 'del' : 'active');
     const nextSym = modal.list[modal.idx + 1] || modal.list[modal.idx - 1] || null;
     if (deleting && nextSym) {
       const nextList = modal.list.filter(sym => sym !== modal.sym);
       const context = modal.trackingContext;
       const nextKey = lookupTrackingModalKey(context, nextSym, modal.focusDate);
-      const nextFocus = nextKey ? nextKey.split('|')[0] : modal.focusDate;
-      const nextContext = context ? { lookup: context.lookup, key: nextKey } : null;
+      const nextFocus = (context && context.dates && context.dates[nextSym]) ||
+        (nextKey && /^\d{4}-\d{2}-\d{2}\|/.test(nextKey) ? nextKey.split('|')[0] : modal.focusDate);
+      const nextContext = context ? {
+        lookup: context.lookup,
+        dates: context.dates,
+        legacyKeysBySym: context.legacyKeysBySym,
+        legacyKeys: context.legacyKeysBySym && context.legacyKeysBySym[nextSym],
+        key: nextKey,
+      } : null;
       if (state.view === 'tracking') renderTracking();
       openStock(
         nextSym,
