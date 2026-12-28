@@ -415,6 +415,15 @@ select,input[type=date]{border:1px solid var(--border);border-radius:9px;backgro
 .ma-legend{display:flex;gap:12px;font-size:11px;color:var(--muted);margin-top:8px;flex-wrap:wrap}
 .ma-legend i{display:inline-block;width:12px;height:3px;border-radius:99px;margin-right:4px;vertical-align:middle}
 .ohlc{font-size:11.5px;color:var(--muted);margin-top:6px;font-variant-numeric:tabular-nums;min-height:18px}
+.leader-intraday-panel{margin-top:10px;border:1px solid var(--border);border-radius:12px;
+  background:linear-gradient(180deg,var(--card),var(--soft));padding:8px 10px 6px}
+.leader-intraday-panel[hidden]{display:none}
+.leader-intraday-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px}
+.leader-intraday-head b{font-size:12.5px}
+.leader-intraday-head span{font-size:10.5px;color:var(--muted)}
+.leader-intraday-chart{min-height:260px}
+.leader-intraday-chart svg{display:block;width:100%;height:auto}
+.intraday-loading{padding:44px 8px;text-align:center;color:var(--muted);font-size:11.5px}
 .tip{position:absolute;pointer-events:none;background:rgba(15,27,45,.92);color:#fff;font-size:10.5px;
   border-radius:7px;padding:5px 7px;line-height:1.5;white-space:nowrap;transform:translate(-50%,-110%);
   z-index:3;display:none}
@@ -856,6 +865,13 @@ button.lf-follow.b3 span{color:var(--up);font-weight:700}
       <div class="tip" id="mTip"></div>
     </div>
     <div class="ohlc" id="mOhlc">把鼠标移到图上查看某一根K线</div>
+    <div class="leader-intraday-panel" id="leaderIntradayPanel" hidden>
+      <div class="leader-intraday-head">
+        <b id="leaderIntradayTitle">分时叠加</b>
+        <span id="leaderIntradayMeta">—</span>
+      </div>
+      <div class="leader-intraday-chart" id="leaderIntradayChart"></div>
+    </div>
     <div class="modal-nav">
       <button type="button" id="mPrev">‹ 上一只</button>
       <span class="k" id="mPos"></span>
@@ -1152,7 +1168,7 @@ const state = {
   modal: {
     list: [], idx: -1, sym: null, bars: null, range: 150, focusDate: null,
     trackingContext: null, trackingKey: null, extendToLatest: false,
-    leaderStudy: null, leaderBars: null,
+    leaderStudy: null, leaderBars: null, intradaySeq: 0,
   },
 };
 let DABANKE = { days: {} };
@@ -2249,6 +2265,22 @@ async function openStock(sym, list, focusDate, options) {
   state.modal.extendToLatest = extendToLatest;
   state.modal.leaderStudy = leaderStudy;
   state.modal.leaderBars = null;
+  const intradaySeq = (state.modal.intradaySeq || 0) + 1;
+  state.modal.intradaySeq = intradaySeq;
+  const intradayPanel = $('#leaderIntradayPanel');
+  const showIntraday = Boolean(leaderStudy && leaderDateIsCurrentMonth(focusDate));
+  if (intradayPanel) {
+    intradayPanel.hidden = !showIntraday;
+    if (showIntraday) {
+      $('#leaderIntradayTitle').textContent = fmtMD(focusDate) +
+        (sym === leaderStudy.leader.sym ? ' 分时' : ' 分时叠加');
+      $('#leaderIntradayMeta').textContent = '腾讯1分钟 · 等待加载…';
+      $('#leaderIntradayChart').innerHTML = '<div class="intraday-loading">正在准备腾讯1分钟分时…</div>';
+    } else {
+      $('#leaderIntradayChart').innerHTML = '';
+      $('#leaderIntradayMeta').textContent = '—';
+    }
+  }
   updateModalTrackingDelete();
   const modal = $('#modal');
   modal.hidden = false;
@@ -2295,17 +2327,30 @@ async function openStock(sym, list, focusDate, options) {
         state.modal.leaderBars = leaderBars;
         if (rangeNote) rangeNote.textContent = '主升区间 ' + leader.start + '–' + leader.end + ' · 双K线叠加';
         renderLeaderDailyOverlay(leader, leaderBars, bars, focusDate, name);
+        if (showIntraday) {
+          loadLeaderStudyIntraday(leader, sym, focusDate, name, intradaySeq, leaderBars, bars);
+        }
       } catch (leaderError) {
         if (state.modal.sym !== sym) return;
         renderBig();
         $('#mOhlc').textContent = '龙头日线加载失败，已回退当前标的单只日线';
+        if (showIntraday) {
+          loadLeaderStudyIntraday(leader, sym, focusDate, name, intradaySeq, null, bars);
+        }
       }
     } else {
       renderBig();
+      if (showIntraday && leaderStudy) {
+        loadLeaderStudyIntraday(leaderStudy.leader, sym, focusDate, name, intradaySeq, bars, bars);
+      }
     }
   } catch (e) {
     $('#mChart').innerHTML = '<text x="450" y="190" text-anchor="middle" fill="var(--muted)" font-size="13">日线加载失败：' + esc(e.message) + '</text>';
     $('#mOhlc').textContent = '可关闭弹窗后点「重新加载」，或检查网络。';
+    if (showIntraday) {
+      $('#leaderIntradayChart').innerHTML = '<div class="intraday-loading">日线加载失败，暂时无法定位分时</div>';
+      $('#leaderIntradayMeta').textContent = '加载失败';
+    }
   }
 }
 function navigateStock(delta) {
@@ -2341,6 +2386,11 @@ function closeModal() {
   state.modal.extendToLatest = false;
   state.modal.leaderStudy = null;
   state.modal.leaderBars = null;
+  state.modal.intradaySeq = (state.modal.intradaySeq || 0) + 1;
+  const intradayPanel = $('#leaderIntradayPanel');
+  if (intradayPanel) intradayPanel.hidden = true;
+  const intradayChart = $('#leaderIntradayChart');
+  if (intradayChart) intradayChart.innerHTML = '';
   updateModalTrackingDelete();
 }
 function focusWindow(bars, focusDate, before, after, extendToLatest) {
@@ -2378,6 +2428,252 @@ function dailyPctMarkup(value) {
   const color = number > 0 ? 'var(--up)' : number < 0 ? 'var(--down)' : 'var(--fg)';
   const text = (number > 0 ? '+' : '') + number.toFixed(2) + '%';
   return '<span style="color:' + color + '">' + text + '</span>';
+}
+
+const MINUTE_1M_CACHE = new Map();
+
+function leaderStudyCurrentMonth() {
+  const data = leaderStudyData();
+  let latest = '';
+  if (data) {
+    (data.leaders || []).forEach(leader => {
+      (leader.days || []).forEach(day => {
+        if (day[0] && day[0] > latest) latest = day[0];
+      });
+    });
+  }
+  return latest ? latest.slice(0, 7) : '';
+}
+
+function leaderDateIsCurrentMonth(date) {
+  const month = leaderStudyCurrentMonth();
+  return Boolean(month && String(date || '').slice(0, 7) === month);
+}
+
+function jsonpTencentMinute(sym, date) {
+  const cacheKey = sym + '|' + date;
+  if (MINUTE_1M_CACHE.has(cacheKey)) return MINUTE_1M_CACHE.get(cacheKey);
+  const wanted = String(date || '').replace(/-/g, '');
+  const task = new Promise((resolve, reject) => {
+    const callback = '__txm1_' + Math.floor(Math.random() * 1e9);
+    const script = document.createElement('script');
+    let finished = false;
+    const timer = setTimeout(() => finish(new Error('腾讯分时请求超时')), 12000);
+    function cleanup() {
+      if (script.parentNode) script.parentNode.removeChild(script);
+      try { delete window[callback]; } catch (error) { window[callback] = undefined; }
+    }
+    function finish(error, rows) {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      cleanup();
+      if (error) reject(error); else resolve(rows);
+    }
+    script.async = true;
+    script.charset = 'utf-8';
+    script.onload = () => {
+      const payload = window[callback];
+      const pack = payload && payload.data ? payload.data[sym] : null;
+      const raw = pack && Array.isArray(pack.m1) ? pack.m1 : [];
+      const bars = raw.map(row => {
+        const stamp = String(row && row[0] || '');
+        if (stamp.slice(0, 8) !== wanted) return null;
+        const close = Number(row[2]);
+        if (!Number.isFinite(close)) return null;
+        return {
+          date: date,
+          time: stamp.slice(8, 10) + ':' + stamp.slice(10, 12),
+          o: Number(row[1]) || close,
+          h: Number(row[3]) || close,
+          l: Number(row[4]) || close,
+          c: close,
+          v: Number(row[5]) || 0,
+        };
+      }).filter(Boolean).sort((a, b) => a.time.localeCompare(b.time));
+      if (bars.length) finish(null, bars);
+      else finish(new Error('该日期暂无腾讯1分钟分时'));
+    };
+    script.onerror = () => finish(new Error('腾讯分时加载失败'));
+    script.src = 'https://ifzq.gtimg.cn/appstock/app/kline/mkline?param=' + sym + ',m1,' +
+      wanted + '1501,,800&_var=' + callback + '&_=' + Date.now();
+    document.head.appendChild(script);
+  });
+  MINUTE_1M_CACHE.set(cacheKey, task);
+  task.catch(() => MINUTE_1M_CACHE.delete(cacheKey));
+  return task;
+}
+
+function leaderLimitRate(sym, name) {
+  if (/^\*?ST/i.test(String(name || ''))) return .05;
+  if (/^bj/i.test(sym || '')) return .30;
+  if (/^(sh688|sz300|sz301)/i.test(sym || '')) return .20;
+  return .10;
+}
+
+function leaderRoundPrice(value) {
+  return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+}
+
+function leaderPreviousClose(dailyBars, date) {
+  if (!Array.isArray(dailyBars)) return null;
+  const index = dailyBars.findIndex(row => row[0] === date);
+  if (index > 0) return Number(dailyBars[index - 1][2]) || null;
+  if (index >= 0) return Number(dailyBars[index][1]) || null;
+  return null;
+}
+
+function leaderMinuteTimes() {
+  const times = [];
+  for (let minute = 570; minute <= 690; minute++) {
+    times.push(pad2(Math.floor(minute / 60)) + ':' + pad2(minute % 60));
+  }
+  for (let minute = 781; minute <= 900; minute++) {
+    times.push(pad2(Math.floor(minute / 60)) + ':' + pad2(minute % 60));
+  }
+  return times;
+}
+
+function renderLeaderIntradayChart(leader, targetSym, date, targetName, leaderDailyBars, targetDailyBars, leaderMinutes, targetMinutes) {
+  const box = $('#leaderIntradayChart');
+  const isCompare = targetSym !== leader.sym;
+  const hasLeader = Array.isArray(leaderMinutes) && leaderMinutes.length > 0;
+  const hasTarget = isCompare && Array.isArray(targetMinutes) && targetMinutes.length > 0;
+  if (!hasLeader && !hasTarget) {
+    box.innerHTML = '<div class="intraday-loading">该日期暂无腾讯1分钟分时</div>';
+    $('#leaderIntradayMeta').textContent = '暂无数据';
+    return;
+  }
+  const leaderPrev = leaderPreviousClose(leaderDailyBars, date) ||
+    (hasLeader ? Number(leaderMinutes[0].o) : null);
+  const targetPrev = isCompare
+    ? (leaderPreviousClose(targetDailyBars, date) || (hasTarget ? Number(targetMinutes[0].o) : null))
+    : leaderPrev;
+  const basePrice = Number(targetPrev || leaderPrev || 1);
+  const scale = isCompare && hasLeader && leaderPrev ? basePrice / leaderPrev : 1;
+  const leaderByTime = new Map((hasLeader ? leaderMinutes : []).map(row => [row.time, row.c * scale]));
+  const targetByTime = new Map((hasTarget ? targetMinutes : []).map(row => [row.time, row.c]));
+  const times = leaderMinuteTimes();
+  const values = [basePrice];
+  times.forEach(time => {
+    if (hasLeader && leaderByTime.has(time)) values.push(leaderByTime.get(time));
+    if (isCompare && hasTarget && targetByTime.has(time)) values.push(targetByTime.get(time));
+    if (!isCompare && hasLeader && leaderByTime.has(time)) values.push(leaderByTime.get(time));
+  });
+  const targetRate = leaderLimitRate(targetSym, targetName);
+  const leaderRate = leaderLimitRate(leader.sym, leader.name);
+  const limitUp = leaderRoundPrice(basePrice * (1 + targetRate));
+  const limitDown = leaderRoundPrice(basePrice * (1 - targetRate));
+  const leaderLimitUp = leaderRoundPrice(basePrice * (1 + leaderRate));
+  const leaderLimitDown = leaderRoundPrice(basePrice * (1 - leaderRate));
+  const lo = Math.min(...values, limitDown, leaderLimitDown);
+  const hi = Math.max(...values, limitUp, leaderLimitUp);
+  const W = 900, H = 320, left = 54, right = 782, top = 34, bottom = 288;
+  const step = (right - left) / Math.max(1, times.length - 1);
+  const timeIndex = new Map(times.map((time, index) => [time, index]));
+  const x = time => left + (timeIndex.get(time) || 0) * step;
+  const y = value => top + (hi - value) / (hi - lo) * (bottom - top);
+  function buildPath(map) {
+    let path = '';
+    let started = false;
+    times.forEach(time => {
+      if (!map.has(time)) { started = false; return; }
+      path += (started ? 'L' : 'M') + x(time).toFixed(1) + ',' + y(map.get(time)).toFixed(1);
+      started = true;
+    });
+    return path;
+  }
+  const leaderPath = hasLeader ? buildPath(leaderByTime) : '';
+  const targetPath = hasTarget ? buildPath(targetByTime) : '';
+  let out = '<rect x="' + left + '" y="10" width="8" height="8" fill="#246bfd"/>' +
+    '<text x="' + (left + 12) + '" y="17" font-size="10" font-weight="700" fill="#246bfd">' +
+    esc(leader.name) + '</text>';
+  if (isCompare) {
+    out += '<rect x="' + (left + 125) + '" y="10" width="8" height="8" fill="var(--up)"/>' +
+      '<text x="' + (left + 137) + '" y="17" font-size="10" font-weight="700" fill="var(--up)">' +
+      esc(targetName) + '</text>';
+  }
+  out += '<text x="' + right + '" y="17" text-anchor="end" font-size="8.5" fill="var(--muted)">' +
+    '腾讯1分钟 · 昨收等比对齐</text>';
+  for (let i = 0; i <= 4; i++) {
+    const yy = top + i * (bottom - top) / 4;
+    const val = hi - i * (hi - lo) / 4;
+    const pct = basePrice ? (val / basePrice - 1) * 100 : 0;
+    out += '<line x1="' + left + '" x2="' + right + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) +
+      '" stroke="var(--border)" stroke-width="1" opacity=".72"/>' +
+      '<text x="' + (right + 6) + '" y="' + (yy + 3).toFixed(1) + '" font-size="9" fill="var(--muted)">' +
+      val.toFixed(2) + ' · ' + leaderPctText(pct) + '</text>';
+  }
+  if (hasLeader || hasTarget) {
+    out += '<line x1="' + left + '" x2="' + right + '" y1="' + y(limitUp).toFixed(1) + '" y2="' + y(limitUp).toFixed(1) +
+      '" stroke="var(--up)" stroke-width="1.1" stroke-dasharray="5 3"/>' +
+      '<text x="' + (left + 4) + '" y="' + (y(limitUp) + 11).toFixed(1) + '" font-size="8.4" font-weight="700" fill="var(--up)">' +
+      '涨停价 ' + limitUp.toFixed(2) + ' (+' + Math.round(targetRate * 100) + '%)</text>' +
+      '<line x1="' + left + '" x2="' + right + '" y1="' + y(limitDown).toFixed(1) + '" y2="' + y(limitDown).toFixed(1) +
+      '" stroke="var(--down)" stroke-width="1.1" stroke-dasharray="5 3"/>' +
+      '<text x="' + (left + 4) + '" y="' + (y(limitDown) - 4).toFixed(1) + '" font-size="8.4" font-weight="700" fill="var(--down)">' +
+      '跌停价 ' + limitDown.toFixed(2) + ' (-' + Math.round(targetRate * 100) + '%)</text>';
+  }
+  out += '<line x1="' + left + '" x2="' + right + '" y1="' + y(basePrice).toFixed(1) + '" y2="' + y(basePrice).toFixed(1) +
+    '" stroke="var(--muted)" stroke-width="1" stroke-dasharray="4 3"/>';
+  const noonIndex = timeIndex.get('11:30');
+  if (noonIndex != null) {
+    out += '<line x1="' + x('11:30').toFixed(1) + '" x2="' + x('11:30').toFixed(1) +
+      '" y1="' + top + '" y2="' + bottom + '" stroke="var(--border)" stroke-width="1" opacity=".65"/>';
+  }
+  if (leaderPath) out += '<path d="' + leaderPath + '" fill="none" stroke="#246bfd" stroke-width="2" stroke-linejoin="round"/>';
+  if (targetPath) out += '<path d="' + targetPath + '" fill="none" stroke="var(--up)" stroke-width="2" stroke-linejoin="round"/>';
+  ['09:30', '10:30', '11:30', '14:00', '15:00'].forEach(time => {
+    if (!timeIndex.has(time)) return;
+    out += '<text x="' + x(time).toFixed(1) + '" y="' + (H - 8) +
+      '" text-anchor="middle" font-size="9" fill="var(--muted)">' + time + '</text>';
+  });
+  box.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' +
+    esc(date + ' 腾讯1分钟分时') + '">' + out + '</svg>';
+  const leaderLast = hasLeader ? leaderMinutes[leaderMinutes.length - 1].c : null;
+  const targetLast = hasTarget ? targetMinutes[targetMinutes.length - 1].c : null;
+  const leaderReturn = leaderLast !== null && leaderPrev ? (leaderLast / leaderPrev - 1) * 100 : null;
+  const targetReturn = targetLast !== null && targetPrev ? (targetLast / targetPrev - 1) * 100 : null;
+  $('#leaderIntradayTitle').textContent = fmtMD(date) + (isCompare ? ' 分时叠加' : ' 分时');
+  if (isCompare) {
+    $('#leaderIntradayMeta').textContent = leader.name +
+      (Number.isFinite(leaderReturn) ? leaderPctText(leaderReturn) : '—') + '｜' + targetName +
+      (Number.isFinite(targetReturn) ? leaderPctText(targetReturn) : '—') + ' · 腾讯1分钟';
+  } else {
+    $('#leaderIntradayMeta').textContent = leader.name +
+      (Number.isFinite(leaderReturn) ? leaderPctText(leaderReturn) : '—') +
+      ' · 腾讯1分钟 · ' + leaderMinutes.length + '点';
+  }
+}
+
+async function loadLeaderStudyIntraday(leader, sym, date, targetName, token, leaderDailyBars, targetDailyBars) {
+  if (!leaderDateIsCurrentMonth(date)) return;
+  const isCompare = sym !== leader.sym;
+  const panel = $('#leaderIntradayPanel');
+  panel.hidden = false;
+  $('#leaderIntradayTitle').textContent = fmtMD(date) + (isCompare ? ' 分时叠加' : ' 分时');
+  $('#leaderIntradayMeta').textContent = '腾讯1分钟 · 加载中…';
+  $('#leaderIntradayChart').innerHTML = '<div class="intraday-loading">正在加载腾讯1分钟分时…</div>';
+  try {
+    if (isCompare) {
+      const results = await Promise.allSettled([
+        jsonpTencentMinute(leader.sym, date),
+        jsonpTencentMinute(sym, date),
+      ]);
+      if (state.modal.sym !== sym || state.modal.intradaySeq !== token) return;
+      const leaderMinutes = results[0].status === 'fulfilled' ? results[0].value : [];
+      const targetMinutes = results[1].status === 'fulfilled' ? results[1].value : [];
+      renderLeaderIntradayChart(leader, sym, date, targetName, leaderDailyBars, targetDailyBars, leaderMinutes, targetMinutes);
+    } else {
+      const minutes = await jsonpTencentMinute(sym, date);
+      if (state.modal.sym !== sym || state.modal.intradaySeq !== token) return;
+      renderLeaderIntradayChart(leader, sym, date, targetName, leaderDailyBars, targetDailyBars, minutes, []);
+    }
+  } catch (error) {
+    if (state.modal.sym !== sym || state.modal.intradaySeq !== token) return;
+    $('#leaderIntradayChart').innerHTML = '<div class="intraday-loading">腾讯1分钟分时暂时不可用</div>';
+    $('#leaderIntradayMeta').textContent = '加载失败';
+  }
 }
 
 function renderLeaderDailyOverlay(leader, leaderBars, targetBars, focusDate, targetName) {
@@ -2501,6 +2797,24 @@ function renderLeaderDailyOverlay(leader, leaderBars, targetBars, focusDate, tar
       const nextDate = node.dataset.leaderOverlayDate;
       state.modal.focusDate = nextDate;
       renderLeaderDailyOverlay(leader, leaderBars, targetBars, nextDate, targetName);
+      if (leaderDateIsCurrentMonth(nextDate)) {
+        const seq = (state.modal.intradaySeq || 0) + 1;
+        state.modal.intradaySeq = seq;
+        loadLeaderStudyIntraday(
+          leader,
+          state.modal.sym,
+          nextDate,
+          targetName,
+          seq,
+          leaderBars,
+          targetBars
+        );
+      } else {
+        const panel = $('#leaderIntradayPanel');
+        if (panel) panel.hidden = true;
+        const chart = $('#leaderIntradayChart');
+        if (chart) chart.innerHTML = '';
+      }
     });
   });
   svgEl.onmousemove = ev => {
