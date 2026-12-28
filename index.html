@@ -1152,6 +1152,7 @@ const state = {
   modal: {
     list: [], idx: -1, sym: null, bars: null, range: 150, focusDate: null,
     trackingContext: null, trackingKey: null, extendToLatest: false,
+    leaderStudy: null, leaderBars: null,
   },
 };
 let DABANKE = { days: {} };
@@ -2240,11 +2241,14 @@ async function openStock(sym, list, focusDate, options) {
   state.modal.focusDate = focusDate;
   const trackingContext = options && options.trackingContext ? options.trackingContext : null;
   const extendToLatest = !!(trackingContext || (options && options.extendToLatest));
+  const leaderStudy = options && options.leaderStudy ? options.leaderStudy : null;
   state.modal.trackingContext = trackingContext;
   state.modal.trackingKey = trackingContext
     ? (trackingContext.key || lookupTrackingModalKey(trackingContext, sym, focusDate))
     : null;
   state.modal.extendToLatest = extendToLatest;
+  state.modal.leaderStudy = leaderStudy;
+  state.modal.leaderBars = null;
   updateModalTrackingDelete();
   const modal = $('#modal');
   modal.hidden = false;
@@ -2259,6 +2263,12 @@ async function openStock(sym, list, focusDate, options) {
     ' · <span class="k" id="mRangeNote">日线定位 ' + esc(focusDate) +
     (extendToLatest ? ' · 正在更新至最新交易日' : ' 前后各约30个交易日') + '</span>';
   $('#mSub').title = cur ? themeTitle(cur) : '';
+  if (leaderStudy && sym !== leaderStudy.leader.sym) {
+    $('#mSub').innerHTML = '对比龙头：' + esc(leaderStudy.leader.name) + ' ' +
+      esc(leaderStudy.leader.code) + ' · 主升区间 ' +
+      fmtMD(leaderStudy.leader.mainStart) + '–' + fmtMD(leaderStudy.leader.mainEnd) +
+      ' · 首日收盘等比对齐';
+  }
   $('#mPos').textContent = (state.modal.idx + 1) + ' / ' + state.modal.list.length;
   $('#mPrev').disabled = state.modal.idx <= 0;
   $('#mNext').disabled = state.modal.idx >= state.modal.list.length - 1;
@@ -2277,7 +2287,22 @@ async function openStock(sym, list, focusDate, options) {
         ? '日线定位 ' + focusDate + ' · 已更新至 ' + bars[bars.length - 1][0]
         : '日线定位 ' + focusDate + ' 前后各约30个交易日';
     }
-    renderBig();
+    if (state.modal.leaderStudy && sym !== state.modal.leaderStudy.leader.sym) {
+      const leader = state.modal.leaderStudy.leader;
+      try {
+        const leaderBars = await ensureKline(leader.sym, false, focusDate);
+        if (state.modal.sym !== sym) return;
+        state.modal.leaderBars = leaderBars;
+        if (rangeNote) rangeNote.textContent = '主升区间 ' + leader.start + '–' + leader.end + ' · 双K线叠加';
+        renderLeaderDailyOverlay(leader, leaderBars, bars, focusDate, name);
+      } catch (leaderError) {
+        if (state.modal.sym !== sym) return;
+        renderBig();
+        $('#mOhlc').textContent = '龙头日线加载失败，已回退当前标的单只日线';
+      }
+    } else {
+      renderBig();
+    }
   } catch (e) {
     $('#mChart').innerHTML = '<text x="450" y="190" text-anchor="middle" fill="var(--muted)" font-size="13">日线加载失败：' + esc(e.message) + '</text>';
     $('#mOhlc').textContent = '可关闭弹窗后点「重新加载」，或检查网络。';
@@ -2299,7 +2324,10 @@ function navigateStock(delta) {
     legacyKeys: context.legacyKeysBySym && context.legacyKeysBySym[nextSym],
     key: nextKey,
   } : null;
-  openStock(nextSym, m.list.slice(), nextFocus, nextContext ? { trackingContext: nextContext } : null);
+  const nextOptions = {};
+  if (m.leaderStudy) nextOptions.leaderStudy = m.leaderStudy;
+  if (nextContext) nextOptions.trackingContext = nextContext;
+  openStock(nextSym, m.list.slice(), nextFocus, Object.keys(nextOptions).length ? nextOptions : null);
 }
 function closeModal() {
   $('#modal').hidden = true;
@@ -2311,6 +2339,8 @@ function closeModal() {
   state.modal.trackingContext = null;
   state.modal.trackingKey = null;
   state.modal.extendToLatest = false;
+  state.modal.leaderStudy = null;
+  state.modal.leaderBars = null;
   updateModalTrackingDelete();
 }
 function focusWindow(bars, focusDate, before, after, extendToLatest) {
@@ -2349,6 +2379,148 @@ function dailyPctMarkup(value) {
   const text = (number > 0 ? '+' : '') + number.toFixed(2) + '%';
   return '<span style="color:' + color + '">' + text + '</span>';
 }
+
+function renderLeaderDailyOverlay(leader, leaderBars, targetBars, focusDate, targetName) {
+  const svgEl = $('#mChart');
+  const targetMap = new Map(targetBars.map(bar => [bar[0], bar]));
+  const leaderMap = new Map(leaderBars.map(bar => [bar[0], bar]));
+  const dates = targetBars.map(bar => bar[0])
+    .filter(date => date >= leader.start && date <= leader.end && leaderMap.has(date));
+  if (dates.length < 2) {
+    $('#mOhlc').textContent = '共同交易日不足，无法叠加日线';
+    $('#mChart').innerHTML = '<text x="450" y="190" text-anchor="middle" fill="var(--muted)" font-size="13">共同交易日不足，无法叠加日线</text>';
+    return;
+  }
+  const baseDate = dates[0];
+  const leaderBase = Number(leaderMap.get(baseDate)[2]);
+  const targetBase = Number(targetMap.get(baseDate)[2]);
+  const scale = targetBase / leaderBase;
+  const leaderScaled = date => {
+    const row = leaderMap.get(date);
+    return {
+      o: Number(row[1]) * scale,
+      c: Number(row[2]) * scale,
+      h: Number(row[3]) * scale,
+      l: Number(row[4]) * scale,
+    };
+  };
+  const leaderRows = dates.map(leaderScaled);
+  const targetRows = dates.map(date => targetMap.get(date));
+  const values = [];
+  dates.forEach((date, index) => {
+    const leaderRow = leaderRows[index];
+    const targetRow = targetRows[index];
+    values.push(
+      leaderRow.o, leaderRow.h, leaderRow.l, leaderRow.c,
+      targetRow[1], targetRow[3], targetRow[4], targetRow[2]
+    );
+  });
+  let lo = Math.min(...values), hi = Math.max(...values);
+  const span = Math.max(hi - lo, targetBase * .06);
+  lo -= span * .07;
+  hi += span * .07;
+  const W = 900, H = 380, left = 10, right = 790, top = 34, bottom = 348;
+  const bw = (right - left) / dates.length;
+  const x = index => left + (index + .5) * bw;
+  const y = value => top + (hi - value) / (hi - lo) * (bottom - top);
+  const cw = Math.max(2.2, Math.min(5.2, bw * .24));
+  const candle = (cx, row, upColor, downColor, lightUp) => {
+    const up = row.c >= row.o;
+    const color = up ? upColor : downColor;
+    const fill = up && lightUp ? lightUp : color;
+    return '<line x1="' + cx.toFixed(1) + '" x2="' + cx.toFixed(1) + '" y1="' + y(row.h).toFixed(1) +
+      '" y2="' + y(row.l).toFixed(1) + '" stroke="' + color + '" stroke-width=".9"/>' +
+      '<rect x="' + (cx - cw / 2).toFixed(1) + '" y="' + Math.min(y(row.o), y(row.c)).toFixed(1) +
+      '" width="' + cw.toFixed(1) + '" height="' + Math.max(1.2, Math.abs(y(row.c) - y(row.o))).toFixed(1) +
+      '" fill="' + fill + '" stroke="' + color + '" stroke-width=".55" opacity=".92"/>';
+  };
+  let out = '<rect x="' + left + '" y="10" width="8" height="8" fill="#246bfd"/>' +
+    '<text x="' + (left + 12) + '" y="17" font-size="10" font-weight="700" fill="#246bfd">' +
+    esc(leader.name) + '（龙头·等比缩放）</text>' +
+    '<rect x="' + (left + 170) + '" y="10" width="8" height="8" fill="var(--up)"/>' +
+    '<text x="' + (left + 182) + '" y="17" font-size="10" font-weight="700" fill="var(--up)">' +
+    esc(targetName) + '</text>' +
+    '<text x="' + right + '" y="17" text-anchor="end" font-size="8.5" fill="var(--muted)">双K线同轴 · 首日收盘等比对齐 · 不复权</text>';
+  for (let i = 0; i <= 4; i++) {
+    const yy = top + i * (bottom - top) / 4;
+    const val = hi - i * (hi - lo) / 4;
+    const pct = targetBase ? (val / targetBase - 1) * 100 : 0;
+    out += '<line x1="' + left + '" x2="' + right + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) +
+      '" stroke="var(--border)" stroke-width="1" opacity=".72"/>' +
+      '<text x="' + (right + 6) + '" y="' + (yy + 3).toFixed(1) + '" font-size="9" fill="var(--muted)">' +
+      val.toFixed(2) + ' · ' + leaderPctText(pct) + '</text>';
+  }
+  let selectedIndex = dates.indexOf(focusDate);
+  if (selectedIndex < 0) {
+    selectedIndex = 0;
+    dates.forEach((date, index) => { if (date <= focusDate) selectedIndex = index; });
+  }
+  out += '<rect x="' + (left + selectedIndex * bw).toFixed(1) + '" y="' + top +
+    '" width="' + bw.toFixed(1) + '" height="' + (bottom - top) + '" fill="var(--accent)" opacity=".08"/>';
+  dates.forEach((date, index) => {
+    const cx = x(index);
+    const lr = leaderRows[index];
+    const tr = targetRows[index];
+    out += candle(cx - cw * .64, lr, '#246bfd', '#7555a6', '');
+    out += candle(cx + cw * .64, {
+      o: Number(tr[1]), c: Number(tr[2]), h: Number(tr[3]), l: Number(tr[4])
+    }, 'var(--up)', 'var(--down)', '#f3a0a4');
+  });
+  const selectedLeader = leaderRows[selectedIndex];
+  const selectedTarget = targetRows[selectedIndex];
+  out += '<line x1="' + x(selectedIndex).toFixed(1) + '" x2="' + x(selectedIndex).toFixed(1) +
+    '" y1="' + top + '" y2="' + bottom + '" stroke="var(--accent)" stroke-width="1" stroke-dasharray="3 3"/>' +
+    '<circle cx="' + x(selectedIndex).toFixed(1) + '" cy="' + y(selectedLeader.c).toFixed(1) +
+    '" r="3.8" fill="#246bfd" stroke="#fff" stroke-width="1.2"/>' +
+    '<circle cx="' + x(selectedIndex).toFixed(1) + '" cy="' + y(Number(selectedTarget[2])).toFixed(1) +
+    '" r="3.8" fill="var(--up)" stroke="#fff" stroke-width="1.2"/>';
+  const step = Math.max(1, Math.ceil(dates.length / 7));
+  for (let i = 0; i < dates.length; i += step) {
+    out += '<text x="' + x(i).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle" font-size="9" fill="var(--muted)">' +
+      fmtMD2(dates[i]) + '</text>';
+  }
+  dates.forEach((date, index) => {
+    out += '<rect x="' + (left + index * bw).toFixed(1) + '" y="' + top + '" width="' + bw.toFixed(1) +
+      '" height="' + (bottom - top) + '" fill="transparent" data-leader-overlay-date="' + date + '"/>';
+  });
+  svgEl.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+  svgEl.innerHTML = out;
+  $('#mMa').innerHTML =
+    '<span><i style="background:#246bfd"></i>' + esc(leader.name) + '（龙头）</span>' +
+    '<span><i style="background:var(--up)"></i>' + esc(targetName) + '</span>' +
+    '<span style="margin-left:auto">' + dates.length + '个共同交易日 · 首日收盘等比对齐</span>';
+  const leaderSelectedReturn = (Number(selectedLeader.c) / targetBase - 1) * 100;
+  const targetSelectedReturn = (Number(selectedTarget[2]) / targetBase - 1) * 100;
+  $('#mOhlc').innerHTML = '定位 ' + esc(dates[selectedIndex]) + ' · 区间 ' +
+    esc(leader.name) + dailyPctMarkup(leaderSelectedReturn) + '｜' +
+    esc(targetName) + dailyPctMarkup(targetSelectedReturn) +
+    ' · 缩放价/实际价 ' + Number(selectedLeader.c).toFixed(2) + ' / ' +
+    Number(selectedTarget[2]).toFixed(2);
+  $$('[data-leader-overlay-date]', svgEl).forEach(node => {
+    node.addEventListener('click', () => {
+      const nextDate = node.dataset.leaderOverlayDate;
+      state.modal.focusDate = nextDate;
+      renderLeaderDailyOverlay(leader, leaderBars, targetBars, nextDate, targetName);
+    });
+  });
+  svgEl.onmousemove = ev => {
+    const rect = svgEl.getBoundingClientRect();
+    const px = (ev.clientX - rect.left) / rect.width * W;
+    const index = clamp(Math.floor((px - left) / bw), 0, dates.length - 1);
+    const date = dates[index];
+    const leaderClose = leaderScaled(date).c;
+    const targetClose = Number(targetMap.get(date)[2]);
+    const tip = $('#mTip');
+    tip.style.display = 'block';
+    tip.style.left = (x(index) / W * rect.width) + 'px';
+    tip.style.top = (ev.clientY - rect.top) + 'px';
+    tip.innerHTML = esc(date) + '<br>' + esc(leader.name) +
+      dailyPctMarkup((leaderClose / targetBase - 1) * 100) + '<br>' + esc(targetName) +
+      dailyPctMarkup((targetClose / targetBase - 1) * 100) + ' · ' + targetClose.toFixed(2);
+  };
+  svgEl.onmouseleave = () => { $('#mTip').style.display = 'none'; };
+}
+
 function renderBig() {
   const bars = state.modal.bars;
   if (!bars || !bars.length) return;
@@ -3703,11 +3875,17 @@ function renderLeaderFishbone() {
     '</div></div>';
 
   $('#lfLeaderHead').addEventListener('click', () => {
-    openStock(leader.sym, [leader.sym], leader.mainEnd, { name: leader.name });
+    openStock(leader.sym, [leader.sym], leader.mainEnd, {
+      name: leader.name,
+      leaderStudy: { leader: leader },
+    });
   });
   $$('#leaderTreeCanvas .lf-date').forEach(node => {
     node.addEventListener('click', () => {
-      openStock(leader.sym, [leader.sym], node.dataset.lfDate, { name: leader.name });
+      openStock(leader.sym, [leader.sym], node.dataset.lfDate, {
+        name: leader.name,
+        leaderStudy: { leader: leader },
+      });
     });
   });
   $$('#leaderTreeCanvas .lf-follow').forEach(button => {
@@ -3715,7 +3893,10 @@ function renderLeaderFishbone() {
       const date = button.dataset.lfDate;
       const day = days.find(item => item[0] === date);
       const syms = [leader.sym].concat((day && day[3] ? day[3] : []).map(item => item[0]));
-      openStock(button.dataset.lfSym, syms, date, { name: button.dataset.lfName });
+      openStock(button.dataset.lfSym, syms, date, {
+        name: button.dataset.lfName,
+        leaderStudy: { leader: leader },
+      });
     });
   });
   const scroller = box.querySelector('.lf-scroll');
