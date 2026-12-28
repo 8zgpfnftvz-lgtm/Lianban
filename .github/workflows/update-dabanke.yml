@@ -25,6 +25,8 @@ jobs:
       - name: Fetch latest first-board data
         run: python3 tools/fetch_first_boards.py --latest
       - name: Fetch latest 3+ board snapshot
+        env:
+          HITHINK_FINANCE_API_KEY: ${{ secrets.HITHINK_FINANCE_API_KEY }}
         run: python3 tools/fetch_lianban_snapshot.py --latest --recent 10
       - name: Build recent ladder tracking
         run: python3 tools/build_ladder_tracking.py --recent 22 --workers 6
